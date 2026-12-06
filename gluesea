@@ -1,0 +1,3455 @@
+--UI library designed and developed by Barlas discord: 5nqs
+
+local Icons = {
+	crosshairs = "rbxassetid://96677288280405",
+	ghost      = "rbxassetid://95400397758754",
+	mouse      = "rbxassetid://74350468513068",
+	user       = "rbxassetid://97066657594742",
+	pallet     = "rbxassetid://83365140694071",
+	hammer     = "rbxassetid://118512898552101",
+	code       = "rbxassetid://100793810819046",
+	save       = "rbxassetid://136566823798983",
+	feather    = "rbxassetid://130188814728078",
+	crown      = "rbxassetid://73317911385704",
+	dagger     = "rbxassetid://133081986539088",
+	baby       = "rbxassetid://127135446273067",
+	ad         = "rbxassetid://134916447199398",
+	axe_battle = "rbxassetid://91285868461583",
+	avatar     = "rbxassetid://0",
+}
+
+local FontURLs = {
+	FontAwesome = "https://raw.githubusercontent.com/B5RLAS/Neverlose/main/Font/FontAwesome.ttf",
+	Museo500    = "https://raw.githubusercontent.com/B5RLAS/Neverlose/main/Font/Museo500.ttf",
+	Museo900    = "https://raw.githubusercontent.com/B5RLAS/Neverlose/main/Font/Museo900.ttf",
+}
+
+local function LoadFont(name)
+	local ok, result = pcall(function()
+		local folder = "NeverloseUI"
+		if isfolder and not isfolder(folder) then makefolder(folder) end
+		local ttf = folder .. "/" .. name .. ".ttf"
+		if not (isfile and isfile(ttf)) then
+			writefile(ttf, game:HttpGet(FontURLs[name]))
+		end
+		local json = folder .. "/" .. name .. ".json"
+		writefile(json, game:GetService("HttpService"):JSONEncode({
+			name = name,
+			faces = { { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(ttf) } },
+		}))
+		return Font.new(getcustomasset(json), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+	end)
+	if ok then return result end
+	warn("[NeverloseUI] font load failed (" .. name .. "): " .. tostring(result))
+	return nil
+end
+
+local Fonts = {
+	Museo500    = LoadFont("Museo500"),
+	Museo900    = LoadFont("Museo900"),
+	FontAwesome = LoadFont("FontAwesome"),
+}
+
+local Players          = game:GetService("Players")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService       = game:GetService("RunService")
+local Lighting         = game:GetService("Lighting")
+local Workspace        = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local VirtualUser      = game:GetService("VirtualUser")
+local VirtualInputManager = pcall(function() return game:GetService("VirtualInputManager") end) and game:GetService("VirtualInputManager") or nil
+local LocalPlayer      = Players.LocalPlayer
+
+local function rgbf(r, g, b) return Color3.new(r, g, b) end
+local Theme = {
+	Accent        = rgbf(0.30, 0.49, 1.00),
+	Text          = rgbf(1, 1, 1),
+	TextDisabled  = rgbf(0.51, 0.52, 0.56),
+	Border        = rgbf(1, 1, 1),  BorderTransparency = 0.97,
+	FrameInactive = rgbf(0.023, 0.039, 0.070),
+	FrameActive   = rgbf(0.043, 0.070, 0.137),
+	Button        = rgbf(0.031, 0.035, 0.058),
+	ButtonHovered = rgbf(0.050, 0.054, 0.078),
+	ButtonActive  = rgbf(0.070, 0.074, 0.098),
+	GroupBoxBg    = rgbf(0.019, 0.035, 0.062),
+	WindowBg      = Color3.fromRGB(2, 2, 2),
+	Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
+	FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
+	TextSize      = 13,
+}
+
+local function New(class, props, children)
+	local o = Instance.new(class)
+	for k, v in pairs(props or {}) do
+		if k == "Font" and typeof(v) == "Font" then
+			o.FontFace = v
+		elseif k ~= "Parent" then
+			o[k] = v
+		end
+	end
+	for _, c in ipairs(children or {}) do c.Parent = o end
+	if props and props.Parent then o.Parent = props.Parent end
+	return o
+end
+
+local function Corner(r) return New("UICorner", { CornerRadius = UDim.new(0, r) }) end
+local function Stroke(color, trans)
+	return New("UIStroke", {
+		Color = color or Theme.Border,
+		Transparency = trans or Theme.BorderTransparency,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		Thickness = 1,
+	})
+end
+
+local function Tween(obj, t, props, style)
+	local tw = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
+	tw:Play()
+	return tw
+end
+
+local function Label(props)
+	props.BackgroundTransparency = 1
+	props.Font = props.Font or Theme.Font
+	props.TextSize = props.TextSize or Theme.TextSize
+	props.TextColor3 = props.TextColor3 or Theme.Text
+	props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
+	return New("TextLabel", props)
+end
+
+local function Icon(id, size, color, props)
+	props = props or {}
+	props.BackgroundTransparency = 1
+	props.Image = id or ""
+	props.ImageColor3 = color or Theme.Accent
+	props.Size = UDim2.fromOffset(size, size)
+	props.ScaleType = Enum.ScaleType.Fit
+	return New("ImageLabel", props)
+end
+
+local function GetParentGui()
+	local ok, hui = pcall(function() return gethui and gethui() end)
+	if ok and hui then return hui end
+	local ok2, core = pcall(function() return game:GetService("CoreGui") end)
+	if ok2 and core then
+		local test = pcall(function() local f = Instance.new("Folder"); f.Parent = core; f:Destroy() end)
+		if test then return core end
+	end
+	return LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local Library = { Flags = {}, Icons = Icons, Theme = Theme, ToggleKey = Enum.KeyCode.Insert }
+Library.__index = Library
+
+function Library:CreateWindow(cfg)
+	cfg = cfg or {}
+	local Window = { Tabs = {}, CurrentTab = nil }
+
+	local gui = New("ScreenGui", {
+		Name = "NeverloseUI",
+		ResetOnSpawn = false,
+		ZIndexBehavior = Enum.ZIndexBehavior.Global,
+		IgnoreGuiInset = true,
+		Parent = GetParentGui(),
+	})
+	Window.Gui = gui
+
+	local blur = New("BlurEffect", { Size = 0, Name = "NeverloseBlur", Parent = Lighting })
+	Tween(blur, 0.4, { Size = cfg.Blur or 12 })
+
+	local main = New("Frame", {
+		Name = "Main",
+		Size = UDim2.fromOffset(690, 500),
+		Position = UDim2.new(0.5, -345, 0.5, -250),
+		BackgroundTransparency = 1,
+		Parent = gui,
+	})
+	Window.Main = main
+
+	local function Panel(x, y, w, h, ox, oy, ew, eh, alpha)
+		local clip = New("Frame", {
+			Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, y),
+			BackgroundTransparency = 1, ClipsDescendants = true, BorderSizePixel = 0, Parent = main,
+		})
+		New("Frame", {
+			Size = UDim2.fromOffset(w + ew, h + eh), Position = UDim2.fromOffset(ox, oy),
+			BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = alpha, BorderSizePixel = 0, Parent = clip,
+		}, { Corner(8) })
+		return clip
+	end
+
+	local sidebar = Panel(0, 0, 170, 500, 0, 0, 10, 0, 0.1)
+	local topbar = Panel(170, 0, 520, 60, -10, 0, 10, 10, 0.05)
+	New("Frame", { Size = UDim2.fromOffset(520, 1), Position = UDim2.fromOffset(170, 60), BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.1, BorderSizePixel = 0, Parent = main })
+	local contentBg = Panel(170, 61, 520, 439, -10, -10, 10, 10, 0)
+
+	local title = cfg.Title or "NEVERLOSE"
+	Label({ Text = title, Font = Theme.FontBold, TextSize = 24, TextColor3 = Theme.Accent,
+		TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(170, 30), Position = UDim2.fromOffset(15, 17), Parent = main })
+	Label({ Text = title, Font = Theme.FontBold, TextSize = 24, TextColor3 = Theme.Text,
+		TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(170, 30), Position = UDim2.fromOffset(14, 17), Parent = main })
+
+	New("Frame", { Size = UDim2.fromOffset(170, 1), Position = UDim2.fromOffset(0, 450),
+		BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.5, BorderSizePixel = 0, Parent = main })
+	local av = New("ImageLabel", {
+		Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(15, 460),
+		BackgroundColor3 = Theme.FrameActive, Image = cfg.Avatar or Icons.avatar, Parent = main,
+	}, { Corner(100) })
+	if (cfg.Avatar or Icons.avatar) == "rbxassetid://0" then
+		pcall(function()
+			av.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+		end)
+	end
+	Label({ Text = cfg.User or LocalPlayer.Name, Size = UDim2.fromOffset(115, 14), Position = UDim2.fromOffset(50, 460), Parent = main })
+	local till = Label({ Text = "Till:", TextColor3 = Theme.TextDisabled, Size = UDim2.fromOffset(25, 14), Position = UDim2.fromOffset(50, 475), Parent = main })
+	till.Size = UDim2.fromOffset(till.TextBounds.X + 4, 14)
+	Label({ Text = cfg.Till or "Lifetime", TextColor3 = Theme.Accent, Size = UDim2.fromOffset(90, 14),
+		Position = UDim2.fromOffset(50 + 26, 475), Parent = main })
+
+	local tabList = New("Frame", {
+		Size = UDim2.fromOffset(150, 380), Position = UDim2.fromOffset(10, 70),
+		BackgroundTransparency = 1, Parent = main,
+	}, { New("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }) })
+	local order = 0
+	local function nextOrder() order += 1 return order end
+
+	local saveBtn = New("TextButton", {
+		Size = UDim2.fromOffset(100, 25), Position = UDim2.fromOffset(190, 20),
+		BackgroundColor3 = Theme.Button, AutoButtonColor = false, Text = "", Parent = main,
+	}, { Corner(4), Stroke() })
+	local saveIcon = Icon(Icons.save, 12, Theme.TextDisabled, { Position = UDim2.fromOffset(24, 6), Parent = saveBtn })
+	local saveTxt = Label({ Text = "Save", TextColor3 = Theme.TextDisabled, Size = UDim2.fromOffset(50, 25), Position = UDim2.fromOffset(42, 0), Parent = saveBtn })
+	saveBtn.MouseEnter:Connect(function() Tween(saveBtn, .15, { BackgroundColor3 = Theme.ButtonHovered }); saveTxt.TextColor3 = Theme.Text; saveIcon.ImageColor3 = Theme.Text end)
+	saveBtn.MouseLeave:Connect(function() Tween(saveBtn, .15, { BackgroundColor3 = Theme.Button }); saveTxt.TextColor3 = Theme.TextDisabled; saveIcon.ImageColor3 = Theme.TextDisabled end)
+	saveBtn.MouseButton1Down:Connect(function() Tween(saveBtn, .1, { BackgroundColor3 = Theme.ButtonActive }) end)
+	saveBtn.MouseButton1Up:Connect(function() Tween(saveBtn, .1, { BackgroundColor3 = Theme.ButtonHovered }) end)
+	saveBtn.MouseButton1Click:Connect(function() if cfg.OnSave then cfg.OnSave(Library.Flags) end end)
+
+	local subHolder = New("Frame", { Size = UDim2.fromOffset(240, 25), Position = UDim2.fromOffset(300, 20), BackgroundTransparency = 1, Parent = main })
+
+	local pageHolder = New("Frame", {
+		Size = UDim2.fromOffset(490, 404), Position = UDim2.fromOffset(185, 81),
+		BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
+	})
+	local fade = New("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = pageHolder })
+
+	local function animatePage()
+		fade.GroupTransparency = 1
+		pageHolder.Position = UDim2.fromOffset(185, 81)
+		Tween(fade, 0.35, { GroupTransparency = 0 })
+		Tween(pageHolder, 0.35, { Position = UDim2.fromOffset(185, 76) })
+	end
+	Window.Animate = animatePage
+
+	do
+		local dragging, dragStart, startPos
+		local dragArea = New("Frame", { Size = UDim2.fromOffset(170, 60), BackgroundTransparency = 1, Parent = main })
+		local function begin(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging, dragStart, startPos = true, input.Position, main.Position
+				input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
+			end
+		end
+		dragArea.InputBegan:Connect(begin)
+		topbar.InputBegan:Connect(begin)
+		UserInputService.InputChanged:Connect(function(input)
+			if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+				local d = input.Position - dragStart
+				main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end)
+	end
+
+	UserInputService.InputBegan:Connect(function(input, gp)
+		if not gp and input.KeyCode == Library.ToggleKey then
+			main.Visible = not main.Visible
+			Tween(blur, 0.3, { Size = main.Visible and (cfg.Blur or 12) or 0 })
+		end
+	end)
+
+	function Window:AddCategory(name)
+		if order > 0 then
+			New("Frame", { Size = UDim2.fromOffset(150, 8), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
+		end
+		local t = Label({ Text = name, TextTransparency = 0.5, Size = UDim2.fromOffset(150, 16),
+			LayoutOrder = nextOrder(), Parent = tabList })
+		New("UIPadding", { PaddingLeft = UDim.new(0, 10), Parent = t })
+	end
+
+	function Window:AddTab(name, icon)
+		local Tab = { Subtabs = {}, Current = nil }
+
+		local btn = New("TextButton", {
+			Size = UDim2.fromOffset(150, 30), BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 1,
+			AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
+		}, { Corner(5) })
+		Icon(icon or "", 14, Theme.Accent, { Position = UDim2.fromOffset(10, 8), Parent = btn })
+		Label({ Text = name, Size = UDim2.fromOffset(110, 30), Position = UDim2.fromOffset(35, 0), Parent = btn })
+
+		local subBar = New("Frame", {
+			Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, Visible = false, Parent = subHolder,
+		}, { Corner(4), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
+
+		Tab.Button, Tab.SubBar = btn, subBar
+
+		local function layoutSubs()
+			local n = #Tab.Subtabs
+			subBar.Visible = n > 0 and Window.CurrentTab == Tab
+			for _, s in ipairs(Tab.Subtabs) do s.Button.Size = UDim2.new(1 / math.max(n, 1), 0, 1, 0) end
+		end
+
+		function Tab:Select()
+			if Window.CurrentTab == Tab then return end
+			for _, t in ipairs(Window.Tabs) do
+				Tween(t.Button, .3, { BackgroundTransparency = 1 })
+				t.SubBar.Visible = false
+				for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
+			end
+			Window.CurrentTab = Tab
+			Tween(btn, .3, { BackgroundTransparency = 0.5 })
+			layoutSubs()
+			if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
+			animatePage()
+		end
+		btn.MouseButton1Click:Connect(function() Tab:Select() end)
+
+		function Tab:AddSubtab(sname)
+			local Sub = {}
+			local sb = New("TextButton", {
+				BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 1, AutoButtonColor = false,
+				Text = sname, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
+				LayoutOrder = #Tab.Subtabs + 1, Parent = subBar,
+			}, { Corner(4) })
+
+			local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
+			local function column(x)
+				return New("ScrollingFrame", {
+					Size = UDim2.fromOffset(241, 404), Position = UDim2.fromOffset(x, 0),
+					BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
+					CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = page,
+				}, { New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }) })
+			end
+			Sub.Left, Sub.Right = column(0), column(249)
+			Sub.Button, Sub.Page = sb, page
+
+			function Sub:Select()
+				for _, s in ipairs(Tab.Subtabs) do
+					s.Page.Visible = false
+					Tween(s.Button, .3, { BackgroundTransparency = 1 })
+					s.Button.TextColor3 = Theme.TextDisabled
+				end
+				Tab.Current = Sub
+				page.Visible = true
+				Tween(sb, .3, { BackgroundTransparency = 0.2 })
+				sb.TextColor3 = Theme.Text
+				animatePage()
+			end
+			sb.MouseButton1Click:Connect(function() Sub:Select() end)
+
+			function Sub:AddGroup(gname, gicon, side, height)
+				local col = (side == "Right") and Sub.Right or Sub.Left
+				local G = {}
+				local holder = New("Frame", {
+					Size = UDim2.fromOffset(241, height or 404), BackgroundTransparency = 1,
+					LayoutOrder = #col:GetChildren(), Parent = col,
+				})
+				local tx = 12
+				if gicon then
+					Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
+					tx = 28
+				end
+				Label({ Text = gname, TextTransparency = 0.5, Size = UDim2.fromOffset(200, 16), Position = UDim2.fromOffset(tx, 0), Parent = holder })
+				local box = New("Frame", {
+					Size = UDim2.new(1, 0, 1, -20), Position = UDim2.fromOffset(0, 20),
+					BackgroundColor3 = Theme.GroupBoxBg, BorderSizePixel = 0, Parent = holder,
+				}, { Corner(6), Stroke() })
+				local list = New("ScrollingFrame", {
+					Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
+					BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
+					CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = box,
+				}, {
+					New("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
+					New("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }),
+				})
+				local n = 0
+				local function row(h)
+					n += 1
+					return New("Frame", { Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, LayoutOrder = n, Parent = list })
+				end
+				local function flag(f, v) if f then Library.Flags[f] = v end end
+
+				function G:AddCheckbox(o)
+					o = type(o) == "string" and { Name = o } or o
+					local state = o.Default or false
+					local r = row(17)
+					local lbl = Label({ Text = o.Name, Size = UDim2.new(1, -40, 1, 0), TextColor3 = state and Theme.Text or Theme.TextDisabled, Parent = r })
+					if o.Icon then
+						Icon(o.Icon, 12, lbl.TextColor3, { Position = UDim2.fromOffset(lbl.TextBounds.X + 4, 2), Parent = r })
+					end
+					local sw = New("TextButton", {
+						Size = UDim2.fromOffset(30, 17), Position = UDim2.new(1, -30, 0, 0),
+						BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
+					}, { Corner(10), Stroke() })
+					local knob = New("Frame", {
+						Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
+						Position = UDim2.new(0, 8, 0.5, 0), BackgroundColor3 = Theme.TextDisabled, Parent = sw,
+					}, { Corner(7) })
+					local obj = {}
+					function obj:Set(v)
+						state = v
+						Tween(sw, .25, { BackgroundColor3 = v and Theme.FrameActive or Theme.FrameInactive })
+						Tween(knob, .25, { Position = UDim2.new(0, v and 22 or 8, 0.5, 0), BackgroundColor3 = v and Theme.Accent or Theme.TextDisabled })
+						lbl.TextColor3 = v and Theme.Text or Theme.TextDisabled
+						flag(o.Flag, v)
+						if o.Callback then task.spawn(o.Callback, v) end
+					end
+					function obj:Get() return state end
+					sw.MouseButton1Click:Connect(function() obj:Set(not state) end)
+					if state then sw.BackgroundColor3 = Theme.FrameActive; knob.Position = UDim2.new(0, 22, 0.5, 0); knob.BackgroundColor3 = Theme.Accent end
+					flag(o.Flag, state)
+					return obj
+				end
+
+				function G:AddSlider(o)
+					local min, max = o.Min or 0, o.Max or 100
+					local val = math.clamp(o.Default or min, min, max)
+					local suffix = o.Suffix or ""
+					local r = row(16)
+					Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
+					local bar = New("TextButton", {
+						Size = UDim2.fromOffset(92, 4), Position = UDim2.new(1, -130, 0, 6),
+						BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = r,
+					}, { Corner(5) })
+					local fill = New("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = bar }, { Corner(5) })
+					local grab = New("Frame", {
+						Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
+						BackgroundColor3 = Theme.Accent, Parent = bar,
+					}, { Corner(6) })
+					local box = New("Frame", {
+						Size = UDim2.fromOffset(30, 17), Position = UDim2.new(1, -30, 0, 1),
+						BackgroundColor3 = Theme.FrameInactive, Parent = r,
+					}, { Corner(4), Stroke() })
+					local vt = Label({ Text = "", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
+					local obj = {}
+					function obj:Set(v, instant)
+						v = math.clamp(v, min, max)
+						if not o.Decimals then v = math.floor(v + 0.5) else v = math.floor(v * 10 ^ o.Decimals + .5) / 10 ^ o.Decimals end
+						val = v
+						local p = (v - min) / (max - min)
+						local t = instant and 0 or .12
+						Tween(fill, t, { Size = UDim2.new(p, 0, 1, 0) })
+						Tween(grab, t, { Position = UDim2.new(p, -2, 0.5, 0) })
+						vt.Text = tostring(v) .. suffix
+						flag(o.Flag, v)
+						if o.Callback then task.spawn(o.Callback, v) end
+					end
+					function obj:Get() return val end
+					local sliding = false
+					local function update(x) obj:Set(min + (max - min) * math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)) end
+					bar.InputBegan:Connect(function(i)
+						if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; update(i.Position.X) end
+					end)
+					UserInputService.InputEnded:Connect(function(i)
+						if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
+					end)
+					UserInputService.InputChanged:Connect(function(i)
+						if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.X) end
+					end)
+					obj:Set(val, true)
+					return obj
+				end
+
+				function G:AddDropdown(o)
+					local items = o.Items or {}
+					local sel = o.Default or items[1]
+					local r = row(20)
+					r.ZIndex = 5
+					Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
+					local box = New("TextButton", {
+						Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
+						BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
+					}, { Corner(3), Stroke() })
+					local pv = Label({ Text = tostring(sel or ""), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
+						Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), Parent = box })
+					local arrow = Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
+						Size = UDim2.fromOffset(14, 20), Position = UDim2.new(1, -17, 0, 0), Parent = box })
+
+					local popup = New("ScrollingFrame", {
+						Visible = false, ZIndex = 50, Size = UDim2.fromOffset(130, 0),
+						BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.1, BorderSizePixel = 0,
+						ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Accent,
+						CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
+					}, { Corner(3), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
+					local obj, open = {}, false
+					local function build()
+						for _, c in ipairs(popup:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+						for i, it in ipairs(items) do
+							local b = New("TextButton", {
+								Size = UDim2.new(1, 0, 0, 20), BackgroundColor3 = Theme.FrameActive,
+								BackgroundTransparency = (it == sel) and 0.3 or 1, AutoButtonColor = false, ZIndex = 51,
+								Text = "  " .. tostring(it), Font = Theme.Font, TextSize = Theme.TextSize,
+								TextColor3 = (it == sel) and Theme.Text or Theme.TextDisabled,
+								TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i, Parent = popup,
+							})
+							b.MouseEnter:Connect(function() if it ~= sel then b.TextColor3 = Theme.Text end end)
+							b.MouseLeave:Connect(function() if it ~= sel then b.TextColor3 = Theme.TextDisabled end end)
+							b.MouseButton1Click:Connect(function() obj:Set(it); obj:Close() end)
+						end
+					end
+					function obj:Close()
+						open = false
+						Tween(popup, .15, { Size = UDim2.fromOffset(130, 0) }).Completed:Connect(function() if not open then popup.Visible = false end end)
+					end
+					function obj:Open()
+						open = true
+						build()
+						local ap = box.AbsolutePosition
+						popup.Position = UDim2.fromOffset(ap.X, ap.Y + 22)
+						popup.Visible = true
+						Tween(popup, .2, { Size = UDim2.fromOffset(130, math.min(#items, 8) * 20) })
+					end
+					function obj:Set(v)
+						sel = v; pv.Text = tostring(v or "")
+						flag(o.Flag, v)
+						if o.Callback then task.spawn(o.Callback, v) end
+					end
+					function obj:Refresh(newItems) items = newItems; if open then build() end end
+					function obj:Get() return sel end
+					box.MouseEnter:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }) end)
+					box.MouseLeave:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive }) end)
+					box.MouseButton1Click:Connect(function() if open then obj:Close() else obj:Open() end end)
+					UserInputService.InputBegan:Connect(function(i)
+						if open and (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) then
+							local m, p, s = i.Position, popup.AbsolutePosition, popup.AbsoluteSize
+							local b, bs = box.AbsolutePosition, box.AbsoluteSize
+							local inPop = m.X >= p.X and m.X <= p.X + s.X and m.Y >= p.Y and m.Y <= p.Y + s.Y
+							local inBox = m.X >= b.X and m.X <= b.X + bs.X and m.Y >= b.Y and m.Y <= b.Y + bs.Y
+							if not inPop and not inBox then obj:Close() end
+						end
+					end)
+					flag(o.Flag, sel)
+					return obj
+				end
+				G.AddCombo = G.AddDropdown
+
+				function G:AddTextbox(o)
+					local r = row(20)
+					Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
+					local frame = New("Frame", {
+						Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
+						BackgroundColor3 = Theme.FrameInactive, Parent = r,
+					}, { Corner(3), Stroke() })
+					local tb = New("TextBox", {
+						Size = UDim2.new(1, -8, 1, 0), Position = UDim2.fromOffset(4, 0), BackgroundTransparency = 1,
+						Text = o.Default or "", PlaceholderText = o.Placeholder or "", ClearTextOnFocus = false,
+						Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.Text,
+						PlaceholderColor3 = Theme.TextDisabled, TextXAlignment = Enum.TextXAlignment.Left,
+						ClipsDescendants = true, Parent = frame,
+					})
+					local mid = Theme.FrameInactive:Lerp(Theme.FrameActive, .5)
+					frame.MouseEnter:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .25) }) end end)
+					frame.MouseLeave:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive }) end end)
+					tb.Focused:Connect(function() Tween(frame, .2, { BackgroundColor3 = mid }) end)
+					tb.FocusLost:Connect(function(enter)
+						Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive })
+						flag(o.Flag, tb.Text)
+						if o.Callback then task.spawn(o.Callback, tb.Text, enter) end
+					end)
+					flag(o.Flag, tb.Text)
+					return { Set = function(_, v) tb.Text = tostring(v or ""); flag(o.Flag, tb.Text) end, Get = function() return tb.Text end }
+				end
+				G.AddInput = G.AddTextbox
+
+				function G:AddButton(o)
+					o = type(o) == "string" and { Name = o } or o
+					local r = row(25)
+					local b = New("TextButton", {
+						Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
+						Text = o.Name, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled, Parent = r,
+					}, { Corner(4), Stroke() })
+					b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); b.TextColor3 = Theme.Text end)
+					b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button }); b.TextColor3 = Theme.TextDisabled end)
+					b.MouseButton1Down:Connect(function() Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive }) end)
+					b.MouseButton1Up:Connect(function() Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered }) end)
+					b.MouseButton1Click:Connect(function() if o.Callback then task.spawn(o.Callback) end end)
+					return b
+				end
+
+				function G:AddSeparator()
+					local r = row(1)
+					r.BackgroundColor3 = Theme.Border; r.BackgroundTransparency = 0.94; r.BorderSizePixel = 0
+				end
+
+				function G:AddLabel(text)
+					local r = row(18)
+					return Label({ Text = tostring(text or ""), TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1), TextWrapped = true, Parent = r })
+				end
+
+				return G
+			end
+
+			table.insert(Tab.Subtabs, Sub)
+			layoutSubs()
+			if Window.CurrentTab == Tab and not Tab.Current then Sub:Select() end
+			return Sub
+		end
+
+		function Tab:AddGroup(...)
+			Tab._default = Tab._default or Tab:AddSubtab("General")
+			return Tab._default:AddGroup(...)
+		end
+
+		table.insert(Window.Tabs, Tab)
+		if not Window.CurrentTab then Tab:Select() end
+		return Tab
+	end
+
+	function Window:Destroy()
+		blur:Destroy()
+		gui:Destroy()
+	end
+
+	return Window
+end
+
+-- ==========================================
+-- ตัวแปรสถานะ (Cache เป้าหมายเพื่อลดอาการแล็ค)
+-- ==========================================
+local autoFarmEnabled = false
+local autoBossEnabled = false
+local espFruitEnabled = false
+local instantPromptEnabled = true
+local walkOnWaterEnabled = false
+local infGeppoEnabled = false
+local redeemingCodesBusy = false
+
+local selectedMonsterName = nil
+local selectedWeaponName = nil
+local selectedNpcName = nil
+local selectedBossName = nil
+local selectedDupeToolName = nil
+local selectedFruitKey = nil
+local selectedShopFruitKey = nil
+
+local heightOffset = 5
+local tweenSpeed = 140
+local attackDelay = 0.15
+local skillDelay = 0.5
+
+local skillToggles = {
+	Z = false,
+	X = false,
+	C = false,
+	V = false,
+	B = false,
+	E = false
+}
+
+local statToggles = {
+	Melee = false,
+	Defense = false,
+	Fruit = false,
+	Sword = false,
+	Geppo = false
+}
+local customAddAmount = "10"
+local statsPointsLabel = nil
+local statsWorkerBusy = false
+local statsQueued = false
+
+local lockedTarget = nil
+local activeTween = nil
+local lockConnection = nil
+local noclipConnection = nil
+local geppoJumpConn = nil
+local targetFinderRunning = false
+local attackLoopRunning = false
+local skillLoopRunning = false
+
+local monsterDropdown = nil
+local weaponDropdown = nil
+local npcDropdown = nil
+local bossDropdown = nil
+local fruitDropdown = nil
+local dupeToolDropdown = nil
+local shopFruitDropdown = nil
+
+local fruitEntries = {}
+local fruitEspGuis = {}
+local fruitEspConn = nil
+local knownSpawnedFruitIds = {}
+local activeNotifiedFruit = nil
+local bannerGui = nil
+local bannerLabel = nil
+local previewGui = nil
+local previewViewport = nil
+local previewTitleLabel = nil
+local previewSpinConn = nil
+
+local restockInfoLabel = nil
+local fruitListInfoLabel = nil
+local shopFruitMap = {}
+local shopRefreshing = false
+
+local waterPartsCache = {}
+local waterCacheScanned = false
+local waterScanInProgress = false
+
+local function notify(title, desc)
+	pcall(function()
+		warn("[" .. tostring(title) .. "] " .. tostring(desc))
+	end)
+end
+
+local function setLabelTextSafe(labelObj, newText)
+	if not labelObj then return end
+	pcall(function()
+		if typeof(labelObj) == "Instance" and (labelObj:IsA("TextLabel") or labelObj:IsA("TextButton") or labelObj:IsA("TextBox")) then
+			labelObj.Text = tostring(newText)
+		end
+	end)
+end
+
+local function isPlayerCharacter(obj)
+	if not obj then return false end
+	local model = obj:IsA("Model") and obj or obj:FindFirstAncestorOfClass("Model")
+	return model ~= nil and (Players:GetPlayerFromCharacter(model) ~= nil)
+end
+
+local function getTargetPart(targetObj)
+	if not targetObj or not targetObj.Parent then return nil end
+	if targetObj:IsA("BasePart") then
+		return targetObj
+	end
+	if targetObj:IsA("Tool") then
+		local handle = targetObj:FindFirstChild("Handle")
+		if handle and handle:IsA("BasePart") then
+			return handle
+		end
+		return targetObj:FindFirstChildWhichIsA("BasePart", true)
+	end
+	if targetObj:IsA("Model") then
+		return targetObj:FindFirstChild("Head")
+			or targetObj:FindFirstChild("HumanoidRootPart")
+			or targetObj.PrimaryPart
+			or targetObj:FindFirstChildWhichIsA("BasePart", true)
+	end
+	return nil
+end
+
+local function isTargetAlive(targetObj)
+	if not targetObj or not targetObj.Parent then return false end
+	if targetObj:IsA("Model") then
+		local hum = targetObj:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health <= 0 then
+			return false
+		end
+	end
+	return getTargetPart(targetObj) ~= nil
+end
+
+local function cancelCurrentTween()
+	if activeTween then
+		pcall(function()
+			activeTween:Cancel()
+		end)
+		activeTween = nil
+	end
+end
+
+local function tweenCharacterTo(goalCF, speedOverride)
+	local char = LocalPlayer.Character
+	local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+	if not myRoot or not goalCF then return end
+
+	cancelCurrentTween()
+
+	local dist = (myRoot.Position - goalCF.Position).Magnitude
+	if dist <= 1.5 then
+		myRoot.CFrame = goalCF
+		myRoot.AssemblyLinearVelocity = Vector3.zero
+		myRoot.AssemblyAngularVelocity = Vector3.zero
+		return
+	end
+
+	local speed = math.max(speedOverride or tweenSpeed, 20)
+	local duration = math.clamp(dist / speed, 0.05, 10)
+	local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+
+	local ok, tween = pcall(function()
+		return TweenService:Create(myRoot, tweenInfo, { CFrame = goalCF })
+	end)
+
+	if ok and tween then
+		activeTween = tween
+		tween:Play()
+		tween.Completed:Wait()
+		if activeTween == tween then
+			activeTween = nil
+		end
+	end
+end
+
+local cachedCharParts = {}
+local function updateCachedCharParts(char)
+	cachedCharParts = {}
+	if not char then return end
+	for _, part in ipairs(char:GetDescendants()) do
+		if part:IsA("BasePart") then
+			table.insert(cachedCharParts, part)
+		end
+	end
+end
+
+local function setNoClipEnabled(enabled)
+	if noclipConnection then
+		noclipConnection:Disconnect()
+		noclipConnection = nil
+	end
+
+	if enabled then
+		updateCachedCharParts(LocalPlayer.Character)
+		noclipConnection = RunService.Stepped:Connect(function()
+			for i = 1, #cachedCharParts do
+				local part = cachedCharParts[i]
+				if part and part.Parent and part.CanCollide then
+					part.CanCollide = false
+				end
+			end
+		end)
+	end
+end
+
+local function updateDropdownOptions(dropdownObj, newItems, defaultValue)
+	if not dropdownObj or type(newItems) ~= "table" or #newItems == 0 then return end
+	pcall(function()
+		if type(dropdownObj.Refresh) == "function" then
+			dropdownObj:Refresh(newItems)
+		end
+		if defaultValue and type(dropdownObj.Set) == "function" then
+			dropdownObj:Set(defaultValue)
+		end
+	end)
+end
+
+local function pickValidOrFirst(currentVal, list, invalidSet)
+	if currentVal and table.find(list, currentVal) and not invalidSet[currentVal] then
+		return currentVal
+	end
+	for _, item in ipairs(list) do
+		if not invalidSet[item] then
+			return item
+		end
+	end
+	return nil
+end
+
+-- ==========================================
+-- ระบบ Walk on Water
+-- ==========================================
+local function isWaterPart(obj)
+	if not obj or not obj:IsA("BasePart") then return false end
+	local lowerName = string.lower(obj.Name)
+	return lowerName == "water" or string.find(lowerName, "water", 1, true) ~= nil
+end
+
+local function registerWaterPart(part)
+	if not isWaterPart(part) then return end
+	if waterPartsCache[part] == nil then
+		waterPartsCache[part] = part.CanCollide
+	end
+	if walkOnWaterEnabled and part.Parent and not part.CanCollide then
+		pcall(function()
+			part.CanCollide = true
+		end)
+	end
+end
+
+local function applyWalkOnWaterState(enabled)
+	for part, originalCollide in pairs(waterPartsCache) do
+		if part and part.Parent then
+			pcall(function()
+				part.CanCollide = enabled and true or originalCollide
+			end)
+		else
+			waterPartsCache[part] = nil
+		end
+	end
+end
+
+local function scanAllWaterPartsAsync(onDone)
+	if waterScanInProgress then return end
+	waterScanInProgress = true
+
+	task.spawn(function()
+		local allDescendants = Workspace:GetDescendants()
+		for i = 1, #allDescendants do
+			local obj = allDescendants[i]
+			if isWaterPart(obj) then
+				registerWaterPart(obj)
+			end
+			if i % 400 == 0 then
+				task.wait()
+			end
+		end
+
+		waterCacheScanned = true
+		waterScanInProgress = false
+		applyWalkOnWaterState(walkOnWaterEnabled)
+		if type(onDone) == "function" then
+			onDone()
+		end
+	end)
+end
+
+local function setWalkOnWater(enabled)
+	walkOnWaterEnabled = enabled
+	if not waterCacheScanned then
+		scanAllWaterPartsAsync()
+	else
+		applyWalkOnWaterState(enabled)
+	end
+end
+
+-- ==========================================
+-- ระบบ Inf Geppo
+-- ==========================================
+local function setInfGeppoEnabled(enabled)
+	infGeppoEnabled = enabled
+	if geppoJumpConn then
+		geppoJumpConn:Disconnect()
+		geppoJumpConn = nil
+	end
+
+	if enabled then
+		geppoJumpConn = UserInputService.JumpRequest:Connect(function()
+			if not infGeppoEnabled then return end
+			local char = LocalPlayer.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			if hum and root and hum.Health > 0 then
+				pcall(function()
+					hum:ChangeState(Enum.HumanoidStateType.Jumping)
+					local vel = root.AssemblyLinearVelocity
+					root.AssemblyLinearVelocity = Vector3.new(vel.X, math.max(vel.Y, 55), vel.Z)
+				end)
+			end
+		end)
+	end
+end
+
+-- ==========================================
+-- ระบบ Reedem All Code (PlayerGui.Shop.Frame.CodesTab)
+-- ==========================================
+local function triggerGuiObjectClick(obj)
+	if not obj then return false end
+	local fired = false
+
+	pcall(function()
+		if type(firesignal) == "function" then
+			if obj:IsA("GuiButton") then
+				firesignal(obj.MouseButton1Click)
+				firesignal(obj.Activated)
+				fired = true
+			else
+				local innerBtn = obj:FindFirstChildWhichIsA("GuiButton", true)
+				if innerBtn then
+					firesignal(innerBtn.MouseButton1Click)
+					firesignal(innerBtn.Activated)
+					fired = true
+				end
+			end
+		end
+	end)
+
+	if not fired then
+		pcall(function()
+			if type(getconnections) == "function" then
+				local targetBtn = obj:IsA("GuiButton") and obj or obj:FindFirstChildWhichIsA("GuiButton", true)
+				if targetBtn then
+					for _, conn in ipairs(getconnections(targetBtn.MouseButton1Click)) do
+						if conn.Function then
+							task.spawn(conn.Function)
+							fired = true
+						end
+					end
+					for _, conn in ipairs(getconnections(targetBtn.Activated)) do
+						if conn.Function then
+							task.spawn(conn.Function)
+							fired = true
+						end
+					end
+				end
+			end
+		end)
+	end
+
+	pcall(function()
+		local targetGui = obj:IsA("GuiObject") and obj or obj:FindFirstChildWhichIsA("GuiObject", true)
+		if targetGui then
+			VirtualUser:CaptureController()
+			local center = targetGui.AbsolutePosition + (targetGui.AbsoluteSize * 0.5)
+			VirtualUser:ClickButton1(center)
+		end
+	end)
+
+	return true
+end
+
+local function writeTextBoxSafe(textBoxObj, textVal)
+	if not textBoxObj then return false end
+	local targetBox = textBoxObj:IsA("TextBox") and textBoxObj or textBoxObj:FindFirstChildWhichIsA("TextBox", true)
+	if not targetBox then return false end
+
+	pcall(function()
+		targetBox:CaptureFocus()
+		targetBox.Text = tostring(textVal or "")
+		targetBox:ReleaseFocus(true)
+	end)
+	return true
+end
+
+local function redeemAllCodesSequence()
+	if redeemingCodesBusy then
+		notify("Codes", "Already redeeming codes...")
+		return
+	end
+	redeemingCodesBusy = true
+
+	task.spawn(function()
+		local ok, err = pcall(function()
+			local pg = LocalPlayer:FindFirstChild("PlayerGui")
+			local shopGui = pg and pg:FindFirstChild("Shop")
+			if not shopGui then
+				notify("Codes", "PlayerGui.Shop not found.")
+				return
+			end
+
+			pcall(function()
+				if shopGui:IsA("ScreenGui") then
+					shopGui.Enabled = true
+				end
+			end)
+
+			local shopFrame = shopGui:FindFirstChild("Frame")
+			if not shopFrame then
+				notify("Codes", "Shop.Frame not found.")
+				return
+			end
+
+			pcall(function()
+				if shopFrame:IsA("GuiObject") then
+					shopFrame.Visible = true
+				end
+			end)
+
+			local codesTab = shopFrame:FindFirstChild("CodesTab", true)
+			if codesTab then
+				triggerGuiObjectClick(codesTab)
+				task.wait(0.15)
+			end
+
+			local codesFrame = shopFrame:FindFirstChild("CodesFrame", true)
+			local listContainer = codesFrame and codesFrame:FindFirstChild("List", true)
+			if not listContainer then
+				notify("Codes", "CodesFrame.List not found.")
+				return
+			end
+
+			local codeNames = {}
+			local ignoredClasses = {
+				UIListLayout = true,
+				UIGridLayout = true,
+				UIPadding = true,
+				UIAspectRatioConstraint = true,
+				UISizeConstraint = true
+			}
+
+			for _, child in ipairs(listContainer:GetChildren()) do
+				if not ignoredClasses[child.ClassName] and string.lower(child.Name) ~= "template" then
+					table.insert(codeNames, child.Name)
+				end
+			end
+
+			if #codeNames == 0 then
+				notify("Codes", "No codes found in CodesFrame.List.")
+				return
+			end
+
+			local inputCodeObj = shopFrame:FindFirstChild("InputCode", true)
+			local useBtnObj = nil
+
+			local innerShopFrame = shopFrame:FindFirstChild("ShopFrame")
+			local scrolling = innerShopFrame and innerShopFrame:FindFirstChild("ScrollingFrame", true) or shopFrame:FindFirstChild("ScrollingFrame", true)
+			if scrolling then
+				useBtnObj = scrolling:FindFirstChild("Use", true)
+			end
+			if not useBtnObj then
+				useBtnObj = shopFrame:FindFirstChild("Use", true)
+			end
+
+			if not inputCodeObj or not useBtnObj then
+				notify("Codes", "InputCode or Use button not found.")
+				return
+			end
+
+			notify("Codes", "Redeeming " .. tostring(#codeNames) .. " codes...")
+
+			for idx, codeText in ipairs(codeNames) do
+				if codesTab and codesTab.Parent then
+					triggerGuiObjectClick(codesTab)
+				end
+				writeTextBoxSafe(inputCodeObj, codeText)
+				task.wait(0.08)
+				triggerGuiObjectClick(useBtnObj)
+				task.wait(0.18)
+
+				if idx % 10 == 0 then
+					task.wait()
+				end
+			end
+
+			notify("Codes", "Finished redeeming " .. tostring(#codeNames) .. " codes.")
+		end)
+
+		if not ok then
+			notify("Codes", "Error: " .. tostring(err))
+		end
+
+		redeemingCodesBusy = false
+	end)
+end
+
+-- ==========================================
+-- ระบบ Prompt Hold = 0 & ตรวจจับ Water ใหม่
+-- ==========================================
+local function setPromptInstant(prompt)
+	if prompt and prompt:IsA("ProximityPrompt") and prompt.HoldDuration ~= 0 then
+		pcall(function()
+			prompt.HoldDuration = 0
+		end)
+	end
+end
+
+local promptQueue = {}
+local promptFlushScheduled = false
+
+local function flushPromptQueue()
+	promptFlushScheduled = false
+	for i = 1, #promptQueue do
+		setPromptInstant(promptQueue[i])
+	end
+	table.clear(promptQueue)
+end
+
+Workspace.DescendantAdded:Connect(function(obj)
+	if instantPromptEnabled and obj:IsA("ProximityPrompt") then
+		table.insert(promptQueue, obj)
+		if not promptFlushScheduled then
+			promptFlushScheduled = true
+			task.delay(0.2, flushPromptQueue)
+		end
+	end
+
+	if isWaterPart(obj) then
+		registerWaterPart(obj)
+	end
+end)
+
+Workspace.DescendantRemoving:Connect(function(obj)
+	if waterPartsCache[obj] ~= nil then
+		waterPartsCache[obj] = nil
+	end
+end)
+
+-- ==========================================
+-- ระบบแจ้งเตือนแบบ Blox Fruits Notifier
+-- ==========================================
+local function getPlayerGui()
+	return LocalPlayer:FindFirstChildWhichIsA("PlayerGui") or LocalPlayer:WaitForChild("PlayerGui", 10)
+end
+
+local function ensureFruitBanner()
+	if bannerGui and bannerGui.Parent and bannerLabel and bannerLabel.Parent then
+		bannerLabel.Visible = true
+		return bannerLabel
+	end
+
+	local pg = getPlayerGui()
+	if not pg then return nil end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Neverlose_FruitBanner"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 100
+	gui.IgnoreGuiInset = true
+
+	local label = Instance.new("TextLabel")
+	label.Name = "BannerText"
+	label.AnchorPoint = Vector2.new(0.5, 0)
+	label.Position = UDim2.new(0.5, 0, 0.14, 0)
+	label.Size = UDim2.new(0.9, 0, 0, 38)
+	label.BackgroundTransparency = 1
+	label.BorderSizePixel = 0
+	label.Font = Enum.Font.GothamBlack
+	label.TextSize = 21
+	label.TextColor3 = Color3.fromRGB(255, 225, 90)
+	label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+	label.TextStrokeTransparency = 0
+	label.Text = "Fruit Notifier • Searching for Devil Fruits..."
+	label.Visible = true
+	label.Parent = gui
+
+	pcall(function()
+		gui.Parent = pg
+	end)
+
+	bannerGui = gui
+	bannerLabel = label
+	return label
+end
+
+local function updateFruitNotifierText(currentEntries)
+	local label = ensureFruitBanner()
+	if not label or not label.Parent then return end
+	label.Visible = true
+
+	local char = LocalPlayer.Character
+	local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+
+	if activeNotifiedFruit and activeNotifiedFruit.instance and activeNotifiedFruit.instance.Parent then
+		local part = activeNotifiedFruit.part and activeNotifiedFruit.part.Parent and activeNotifiedFruit.part or getTargetPart(activeNotifiedFruit.instance)
+		if part then
+			local studs = myRoot and (myRoot.Position - part.Position).Magnitude or 0
+			local nextText = string.format("A Devil Fruit has spawned! • %s (%.0f Studs)", tostring(activeNotifiedFruit.name), studs)
+			if label.Text ~= nextText then
+				label.Text = nextText
+			end
+			return
+		end
+	end
+
+	local chosen = nil
+	for _, entry in pairs(currentEntries or {}) do
+		if entry.instance and entry.instance.Parent and entry.part and entry.part.Parent then
+			chosen = entry
+			break
+		end
+	end
+
+	if chosen then
+		activeNotifiedFruit = chosen
+		local studs = myRoot and (myRoot.Position - chosen.part.Position).Magnitude or 0
+		local nextText = string.format("A Devil Fruit has spawned! • %s (%.0f Studs)", tostring(chosen.name), studs)
+		if label.Text ~= nextText then
+			label.Text = nextText
+		end
+	else
+		activeNotifiedFruit = nil
+		local idleText = "Fruit Notifier • No Devil Fruit Spawned"
+		if label.Text ~= idleText then
+			label.Text = idleText
+		end
+	end
+end
+
+-- ==========================================
+-- ระบบค้นหาและจัดการผลใน Workspace.Map.SpawnedFruits
+-- ==========================================
+local function getSpawnedFruitsFolder()
+	local map = Workspace:FindFirstChild("Map")
+	return map and map:FindFirstChild("SpawnedFruits") or nil
+end
+
+local function getFruitDisplayName(inst)
+	if not inst then return "Unknown Fruit" end
+	if inst:IsA("Tool") or inst:IsA("Model") then
+		return inst.Name
+	end
+	local parentModel = inst:FindFirstAncestorOfClass("Model")
+	local parentTool = inst:FindFirstAncestorOfClass("Tool")
+	if parentTool then return parentTool.Name end
+	if parentModel then return parentModel.Name end
+	return inst.Name
+end
+
+local function collectSpawnedFruits()
+	local folder = getSpawnedFruitsFolder()
+	local entries = {}
+	if not folder then return entries end
+
+	local seenInstances = {}
+
+	local function addCandidate(obj)
+		if not obj or seenInstances[obj] then return end
+		local part = getTargetPart(obj)
+		if not part then return end
+		seenInstances[obj] = true
+
+		local baseName = getFruitDisplayName(obj)
+		local key = baseName
+		if entries[key] and entries[key].instance ~= obj then
+			local idx = 2
+			while entries[baseName .. " #" .. idx] do
+				idx = idx + 1
+			end
+			key = baseName .. " #" .. idx
+		end
+
+		entries[key] = {
+			instance = obj,
+			name = baseName,
+			part = part
+		}
+	end
+
+	for _, child in ipairs(folder:GetChildren()) do
+		if child:IsA("Tool") or child:IsA("Model") then
+			addCandidate(child)
+		elseif child:IsA("BasePart") then
+			local wrapped = child:FindFirstAncestorOfClass("Tool") or child:FindFirstAncestorOfClass("Model") or child
+			addCandidate(wrapped)
+		end
+	end
+
+	return entries
+end
+
+local function getFruitDropdownList()
+	fruitEntries = collectSpawnedFruits()
+	local list = {}
+	for key in pairs(fruitEntries) do
+		table.insert(list, key)
+	end
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "No Spawned Fruits")
+	end
+	return list
+end
+
+-- ==========================================
+-- ระบบ ESP Fruit
+-- ==========================================
+local function removeFruitEsp(inst)
+	local gui = fruitEspGuis[inst]
+	if gui then
+		pcall(function()
+			gui:Destroy()
+		end)
+		fruitEspGuis[inst] = nil
+	end
+end
+
+local function clearAllFruitEsp()
+	for inst in pairs(fruitEspGuis) do
+		removeFruitEsp(inst)
+	end
+end
+
+local function createFruitEspForEntry(entry)
+	if not entry or not entry.instance or not entry.part or not entry.part.Parent then return end
+	if fruitEspGuis[entry.instance] and fruitEspGuis[entry.instance].Parent then
+		return fruitEspGuis[entry.instance]
+	end
+
+	local bbg = Instance.new("BillboardGui")
+	bbg.Name = "Neverlose_FruitESP"
+	bbg.Adornee = entry.part
+	bbg.Size = UDim2.new(0, 180, 0, 42)
+	bbg.StudsOffset = Vector3.new(0, 2.5, 0)
+	bbg.AlwaysOnTop = true
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Name = "InfoLabel"
+	lbl.Size = UDim2.new(1, 0, 1, 0)
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 14
+	lbl.TextColor3 = Color3.fromRGB(255, 190, 80)
+	lbl.TextStrokeTransparency = 0.25
+	lbl.Text = entry.name .. " | 0 Stud"
+	lbl.Parent = bbg
+
+	pcall(function()
+		bbg.Parent = entry.part
+	end)
+
+	fruitEspGuis[entry.instance] = bbg
+	return bbg
+end
+
+local function stopFruitEspLoop()
+	if fruitEspConn then
+		fruitEspConn:Disconnect()
+		fruitEspConn = nil
+	end
+	clearAllFruitEsp()
+end
+
+local function startFruitEspLoop()
+	stopFruitEspLoop()
+	local accum = 0
+
+	fruitEspConn = RunService.Heartbeat:Connect(function(dt)
+		if not espFruitEnabled then return end
+		accum += dt
+		if accum < 0.25 then return end
+		accum = 0
+
+		local currentEntries = collectSpawnedFruits()
+		local activeInstances = {}
+
+		local char = LocalPlayer.Character
+		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+
+		for _, entry in pairs(currentEntries) do
+			if entry.instance and entry.part and entry.part.Parent then
+				activeInstances[entry.instance] = true
+				local bbg = createFruitEspForEntry(entry)
+				local lbl = bbg and bbg:FindFirstChild("InfoLabel")
+				if lbl and lbl:IsA("TextLabel") then
+					local dist = myRoot and (myRoot.Position - entry.part.Position).Magnitude or 0
+					lbl.Text = string.format("%s | %.1f Stud", entry.name, dist)
+				end
+			end
+		end
+
+		for inst in pairs(fruitEspGuis) do
+			if not activeInstances[inst] then
+				removeFruitEsp(inst)
+			end
+		end
+	end)
+end
+
+-- ==========================================
+-- ระบบวาปไปผลและกด E
+-- ==========================================
+local function pressKeyE()
+	local char = LocalPlayer.Character
+	local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+	local sf = getSpawnedFruitsFolder()
+	local searchRoot = sf or Workspace
+
+	if myRoot then
+		for _, prompt in ipairs(searchRoot:GetDescendants()) do
+			if prompt:IsA("ProximityPrompt") and prompt.Enabled then
+				local parentPart = prompt.Parent and prompt.Parent:IsA("BasePart") and prompt.Parent
+					or (prompt.Parent and prompt.Parent:IsA("Model") and getTargetPart(prompt.Parent))
+				if parentPart and (myRoot.Position - parentPart.Position).Magnitude <= (prompt.MaxActivationDistance + 8) then
+					setPromptInstant(prompt)
+					pcall(function()
+						fireproximityprompt(prompt)
+					end)
+				end
+			end
+		end
+	end
+
+	if VirtualInputManager then
+		pcall(function()
+			VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+		end)
+		task.wait(0.05)
+		pcall(function()
+			VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+		end)
+	else
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:SetKeyDown("e")
+		end)
+		task.wait(0.05)
+		pcall(function()
+			VirtualUser:SetKeyUp("e")
+		end)
+	end
+end
+
+local function teleportAndPressE(entry)
+	if not entry or not entry.part or not entry.part.Parent then
+		notify("Fruit", "Selected fruit is no longer spawned.")
+		return
+	end
+
+	local cf = entry.part.CFrame
+	local goalCF = CFrame.lookAt((cf * CFrame.new(0, 2, -2.5)).Position, cf.Position)
+
+	notify("Fruit", "Moving to " .. tostring(entry.name) .. " & pressing E...")
+	task.spawn(function()
+		setNoClipEnabled(true)
+		tweenCharacterTo(goalCF, tweenSpeed)
+		if not autoFarmEnabled and not autoBossEnabled then
+			setNoClipEnabled(false)
+		end
+		pressKeyE()
+	end)
+end
+
+-- ==========================================
+-- ระบบหน้า Preview โมเดลหรือ Tool ของผล
+-- ==========================================
+local function ensurePreviewWindow()
+	if previewGui and previewGui.Parent then
+		return previewGui
+	end
+
+	local pg = getPlayerGui()
+	if not pg then return nil end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "Neverlose_FruitPreview"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 105
+	gui.Enabled = false
+
+	local frame = Instance.new("Frame")
+	frame.Name = "PreviewCard"
+	frame.AnchorPoint = Vector2.new(1, 0.5)
+	frame.Position = UDim2.new(0.97, 0, 0.5, 0)
+	frame.Size = UDim2.new(0, 240, 0, 270)
+	frame.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
+	frame.BorderSizePixel = 0
+	frame.Active = true
+	frame.Draggable = true
+	frame.Parent = gui
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 12)
+	corner.Parent = frame
+
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = Theme.Accent
+	stroke.Thickness = 1.5
+	stroke.Parent = frame
+
+	local title = Instance.new("TextLabel")
+	title.Name = "PreviewTitle"
+	title.Size = UDim2.new(1, -40, 0, 32)
+	title.Position = UDim2.new(0, 10, 0, 4)
+	title.BackgroundTransparency = 1
+	title.Font = Enum.Font.GothamBold
+	title.TextSize = 14
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextColor3 = Color3.fromRGB(240, 240, 255)
+	title.Text = "Fruit Preview"
+	title.Parent = frame
+
+	local closeBtn = Instance.new("TextButton")
+	closeBtn.Name = "CloseBtn"
+	closeBtn.Size = UDim2.new(0, 26, 0, 26)
+	closeBtn.Position = UDim2.new(1, -32, 0, 7)
+	closeBtn.BackgroundColor3 = Color3.fromRGB(170, 55, 75)
+	closeBtn.Font = Enum.Font.GothamBold
+	closeBtn.TextSize = 13
+	closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	closeBtn.Text = "X"
+	closeBtn.Parent = frame
+
+	local closeCorner = Instance.new("UICorner")
+	closeCorner.CornerRadius = UDim.new(0, 6)
+	closeCorner.Parent = closeBtn
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "FruitViewport"
+	vp.Size = UDim2.new(1, -20, 1, -48)
+	vp.Position = UDim2.new(0, 10, 0, 38)
+	vp.BackgroundColor3 = Color3.fromRGB(12, 12, 18)
+	vp.BorderSizePixel = 0
+	vp.Ambient = Color3.fromRGB(210, 210, 225)
+	vp.LightColor = Color3.fromRGB(255, 255, 255)
+	vp.LightDirection = Vector3.new(-1, -1, -1)
+	vp.Parent = frame
+
+	local vpCorner = Instance.new("UICorner")
+	vpCorner.CornerRadius = UDim.new(0, 8)
+	vpCorner.Parent = vp
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 50
+	vp.CurrentCamera = cam
+	cam.Parent = vp
+
+	closeBtn.MouseButton1Click:Connect(function()
+		gui.Enabled = false
+		if previewSpinConn then
+			previewSpinConn:Disconnect()
+			previewSpinConn = nil
+		end
+	end)
+
+	pcall(function()
+		gui.Parent = pg
+	end)
+
+	previewGui = gui
+	previewViewport = vp
+	previewTitleLabel = title
+	return gui
+end
+
+local function findPreviewSourceForFruit(fruitName)
+	if not fruitName then return nil end
+
+	for _, entry in pairs(fruitEntries) do
+		if entry.name == fruitName and entry.instance and entry.instance.Parent then
+			return entry.instance
+		end
+	end
+
+	local folders = {
+		getSpawnedFruitsFolder(),
+		ReplicatedStorage:FindFirstChild("Tools"),
+		ReplicatedStorage:FindFirstChild("Tool"),
+		ReplicatedStorage:FindFirstChild("Fruits")
+	}
+
+	for _, folder in ipairs(folders) do
+		if folder then
+			for _, desc in ipairs(folder:GetDescendants()) do
+				if (desc:IsA("Tool") or desc:IsA("Model")) and desc.Name == fruitName then
+					return desc
+				end
+			end
+		end
+	end
+
+	return nil
+end
+
+local function renderFruitPreview(fruitName, forceShow)
+	local gui = ensurePreviewWindow()
+	if not gui or not previewViewport then return end
+
+	if forceShow then
+		gui.Enabled = true
+	end
+	if not gui.Enabled then return end
+
+	for _, child in ipairs(previewViewport:GetChildren()) do
+		if not child:IsA("Camera") then
+			child:Destroy()
+		end
+	end
+
+	if previewSpinConn then
+		previewSpinConn:Disconnect()
+		previewSpinConn = nil
+	end
+
+	local source = findPreviewSourceForFruit(fruitName or selectedFruitKey)
+	previewTitleLabel.Text = "Preview: " .. tostring(fruitName or "None")
+
+	if not source then return end
+
+	local ok, cloneObj = pcall(function()
+		return source:Clone()
+	end)
+	if not ok or not cloneObj then return end
+
+	for _, d in ipairs(cloneObj:GetDescendants()) do
+		if d:IsA("Script") or d:IsA("LocalScript") or d:IsA("ProximityPrompt") then
+			d:Destroy()
+		end
+	end
+
+	local pivotCF = CFrame.new(0, 0, 0)
+	local radius = 4
+
+	if cloneObj:IsA("Model") then
+		if not cloneObj.PrimaryPart then
+			cloneObj.PrimaryPart = cloneObj:FindFirstChildWhichIsA("BasePart", true)
+		end
+		if cloneObj.PrimaryPart then
+			cloneObj:PivotTo(CFrame.new(0, 0, 0))
+			local _, extSize = cloneObj:GetBoundingBox()
+			radius = math.max(extSize.Magnitude * 0.65, 2.5)
+		end
+		cloneObj.Parent = previewViewport
+	elseif cloneObj:IsA("Tool") then
+		local modelContainer = Instance.new("Model")
+		modelContainer.Name = cloneObj.Name
+		for _, child in ipairs(cloneObj:GetChildren()) do
+			if child:IsA("BasePart") or child:IsA("Model") or child:IsA("Folder") then
+				child.Parent = modelContainer
+			end
+		end
+		cloneObj:Destroy()
+		modelContainer.PrimaryPart = modelContainer:FindFirstChild("Handle") or modelContainer:FindFirstChildWhichIsA("BasePart", true)
+		if modelContainer.PrimaryPart then
+			modelContainer:PivotTo(CFrame.new(0, 0, 0))
+			local _, extSize = modelContainer:GetBoundingBox()
+			radius = math.max(extSize.Magnitude * 0.65, 2.5)
+		end
+		modelContainer.Parent = previewViewport
+		cloneObj = modelContainer
+	elseif cloneObj:IsA("BasePart") then
+		cloneObj.CFrame = CFrame.new(0, 0, 0)
+		cloneObj.Anchored = true
+		radius = math.max(cloneObj.Size.Magnitude * 0.75, 2.5)
+		cloneObj.Parent = previewViewport
+	else
+		cloneObj:Destroy()
+		return
+	end
+
+	local cam = previewViewport.CurrentCamera
+	local angle = 0
+	previewSpinConn = RunService.RenderStepped:Connect(function(dt)
+		if not previewGui or not previewGui.Enabled or not cloneObj or not cloneObj.Parent then return end
+		angle += dt * 1.4
+		local camPos = Vector3.new(math.sin(angle) * radius * 1.5, radius * 0.6, math.cos(angle) * radius * 1.5)
+		if cam then
+			cam.CFrame = CFrame.lookAt(camPos, pivotCF.Position)
+		end
+	end)
+end
+
+-- ==========================================
+-- ระบบ Stats (PlayerGui.Stats.Frame)
+-- ==========================================
+local function getStatsGuiAndFrame()
+	local pg = LocalPlayer:FindFirstChild("PlayerGui")
+	if not pg then return nil, nil end
+	local statsGui = pg:FindFirstChild("Stats")
+	if not statsGui then return nil, nil end
+	local frame = statsGui:FindFirstChild("Frame")
+	return statsGui, frame
+end
+
+local function openStatsFrame()
+	local statsGui, frame = getStatsGuiAndFrame()
+	pcall(function()
+		if statsGui and statsGui:IsA("ScreenGui") and statsGui.Enabled == false then
+			statsGui.Enabled = true
+		end
+		if frame and frame:IsA("GuiObject") and frame.Visible == false then
+			frame.Visible = true
+		end
+	end)
+	return statsGui, frame
+end
+
+local function closeStatsFrameButton()
+	local _, frame = getStatsGuiAndFrame()
+	if not frame then return end
+	local closeContainer = frame:FindFirstChild("Close")
+	local closeBtn = closeContainer and (closeContainer:IsA("GuiButton") and closeContainer or closeContainer:FindFirstChild("TextButton", true) or closeContainer:FindFirstChildWhichIsA("GuiButton", true))
+	if closeBtn then
+		pcall(function()
+			if type(firesignal) == "function" then
+				firesignal(closeBtn.MouseButton1Click)
+				firesignal(closeBtn.Activated)
+			end
+		end)
+		pcall(function()
+			if type(getconnections) == "function" then
+				for _, conn in ipairs(getconnections(closeBtn.MouseButton1Click)) do
+					if conn.Function then task.spawn(conn.Function) end
+				end
+				for _, conn in ipairs(getconnections(closeBtn.Activated)) do
+					if conn.Function then task.spawn(conn.Function) end
+				end
+			end
+		end)
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton1(closeBtn.AbsolutePosition + (closeBtn.AbsoluteSize * 0.5))
+		end)
+	end
+	pcall(function()
+		if frame:IsA("GuiObject") then
+			frame.Visible = false
+		end
+	end)
+end
+
+local function pressStatSubButton(frame, subFrameName)
+	if not frame then return false end
+	local subFrame = frame:FindFirstChild(subFrameName)
+	if not subFrame then return false end
+
+	local btn = subFrame:FindFirstChild("TextButton")
+		or subFrame:FindFirstChildWhichIsA("GuiButton", true)
+	if not btn or not btn:IsA("GuiButton") then return false end
+
+	local clicked = false
+	pcall(function()
+		if type(firesignal) == "function" then
+			firesignal(btn.MouseButton1Click)
+			firesignal(btn.Activated)
+			clicked = true
+		end
+	end)
+
+	if not clicked then
+		pcall(function()
+			if type(getconnections) == "function" then
+				for _, conn in ipairs(getconnections(btn.MouseButton1Click)) do
+					if conn.Function then
+						task.spawn(conn.Function)
+						clicked = true
+					end
+				end
+				for _, conn in ipairs(getconnections(btn.Activated)) do
+					if conn.Function then
+						task.spawn(conn.Function)
+						clicked = true
+					end
+				end
+			end
+		end)
+	end
+
+	pcall(function()
+		VirtualUser:CaptureController()
+		VirtualUser:ClickButton1(btn.AbsolutePosition + (btn.AbsoluteSize * 0.5))
+	end)
+
+	return true
+end
+
+local function writeCustomAddToStats(valueText)
+	openStatsFrame()
+	local _, frame = getStatsGuiAndFrame()
+	if not frame then return false end
+
+	local customObj = frame:FindFirstChild("CustomAdd")
+	if not customObj then return false end
+
+	pcall(function()
+		if customObj:IsA("TextBox") or customObj:IsA("TextLabel") or customObj:IsA("TextButton") then
+			customObj.Text = tostring(valueText or "")
+		else
+			for _, desc in ipairs(customObj:GetDescendants()) do
+				if desc:IsA("TextBox") or desc:IsA("TextLabel") or desc:IsA("TextButton") then
+					desc.Text = tostring(valueText or "")
+				end
+			end
+		end
+	end)
+
+	if customObj:IsA("TextBox") then
+		pcall(function()
+			customObj:CaptureFocus()
+			customObj.Text = tostring(valueText or "")
+			customObj:ReleaseFocus(true)
+		end)
+	end
+
+	return true
+end
+
+local function getCurrentPointsText()
+	local _, frame = getStatsGuiAndFrame()
+	if not frame then return "-" end
+	local ptObj = frame:FindFirstChild("PointText")
+	if ptObj and (ptObj:IsA("TextLabel") or ptObj:IsA("TextButton") or ptObj:IsA("TextBox")) then
+		local txt = tostring(ptObj.Text or "")
+		return txt ~= "" and txt or "0"
+	end
+	return "-"
+end
+
+local function updateStatsPointsLabelIfChanged()
+	if not statsPointsLabel then return end
+	setLabelTextSafe(statsPointsLabel, "Points: " .. getCurrentPointsText())
+end
+
+local STAT_SEQUENCE = {
+	{ key = "Melee", frameName = "StrengthFrame" },
+	{ key = "Defense", frameName = "DefenseFrame" },
+	{ key = "Fruit", frameName = "DevilFruitFrame" },
+	{ key = "Sword", frameName = "SwordFrame" },
+	{ key = "Geppo", frameName = "GeppoFrame" }
+}
+
+local function runStatsSequenceOnce()
+	if statsWorkerBusy then
+		statsQueued = true
+		return
+	end
+	statsWorkerBusy = true
+
+	task.spawn(function()
+		repeat
+			statsQueued = false
+			local hasActive = false
+			for _, entry in ipairs(STAT_SEQUENCE) do
+				if statToggles[entry.key] then
+					hasActive = true
+					break
+				end
+			end
+
+			if hasActive then
+				openStatsFrame()
+				task.wait(0.05)
+
+				if customAddAmount and customAddAmount ~= "" then
+					writeCustomAddToStats(customAddAmount)
+					task.wait(0.05)
+				end
+
+				for _, entry in ipairs(STAT_SEQUENCE) do
+					if statToggles[entry.key] then
+						local _, frame = getStatsGuiAndFrame()
+						if frame then
+							if entry.key == "Defense" then
+								openStatsFrame()
+							end
+							pressStatSubButton(frame, entry.frameName)
+							task.wait(0.08)
+							updateStatsPointsLabelIfChanged()
+						end
+					end
+				end
+
+				task.wait(0.06)
+				closeStatsFrameButton()
+			end
+		until not statsQueued
+
+		statsWorkerBusy = false
+	end)
+end
+
+-- ==========================================
+-- ระบบค้นหามอนสเตอร์ & อาวุธ
+-- ==========================================
+local function getMonsterFolder()
+	local map = Workspace:FindFirstChild("Map")
+	local possibleNames = {"Monters", "Monsters", "Enemies", "Mobs", "NPCs"}
+
+	if map then
+		for _, name in ipairs(possibleNames) do
+			local found = map:FindFirstChild(name)
+			if found then return found end
+		end
+	end
+
+	for _, name in ipairs(possibleNames) do
+		local found = Workspace:FindFirstChild(name)
+		if found then return found end
+	end
+
+	return map
+end
+
+local function getMonsterNames()
+	local folder = getMonsterFolder()
+	local seen = {}
+	local list = {}
+
+	if folder then
+		for _, obj in ipairs(folder:GetChildren()) do
+			if obj:IsA("Model") and not seen[obj.Name] and not isPlayerCharacter(obj) then
+				if obj:FindFirstChildOfClass("Humanoid") then
+					seen[obj.Name] = true
+					table.insert(list, obj.Name)
+				end
+			end
+		end
+		if #list == 0 then
+			for _, obj in ipairs(folder:GetDescendants()) do
+				if obj:IsA("Model") and not seen[obj.Name] and not isPlayerCharacter(obj) then
+					if obj:FindFirstChildOfClass("Humanoid") then
+						seen[obj.Name] = true
+						table.insert(list, obj.Name)
+					end
+				end
+			end
+		end
+	end
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "No Monsters Found")
+	end
+	return list
+end
+
+local function getWeaponNames()
+	local seen = {}
+	local list = {}
+
+	local function scanContainer(container)
+		if not container then return end
+		for _, item in ipairs(container:GetChildren()) do
+			if item:IsA("Tool") and not seen[item.Name] then
+				seen[item.Name] = true
+				table.insert(list, item.Name)
+			end
+		end
+	end
+
+	scanContainer(LocalPlayer:FindFirstChild("Backpack"))
+	scanContainer(LocalPlayer.Character)
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "No Weapons Found")
+	end
+	return list
+end
+
+local function resolveWeaponName()
+	if selectedWeaponName and selectedWeaponName ~= "" and selectedWeaponName ~= "No Weapons Found" then
+		return selectedWeaponName
+	end
+
+	local char = LocalPlayer.Character
+	if char then
+		for _, item in ipairs(char:GetChildren()) do
+			if item:IsA("Tool") then
+				selectedWeaponName = item.Name
+				return item.Name
+			end
+		end
+	end
+
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+	if backpack then
+		for _, item in ipairs(backpack:GetChildren()) do
+			if item:IsA("Tool") then
+				selectedWeaponName = item.Name
+				return item.Name
+			end
+		end
+	end
+
+	return nil
+end
+
+local function findNearestMonster()
+	local folder = getMonsterFolder()
+	if not folder or not selectedMonsterName or selectedMonsterName == "No Monsters Found" then
+		return nil
+	end
+
+	local char = LocalPlayer.Character
+	local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+	local nearestMob = nil
+	local shortestDist = math.huge
+
+	for _, obj in ipairs(folder:GetDescendants()) do
+		if obj:IsA("Model") and obj.Name == selectedMonsterName and not isPlayerCharacter(obj) then
+			local hum = obj:FindFirstChildOfClass("Humanoid")
+			local part = getTargetPart(obj)
+			if hum and hum.Health > 0 and part then
+				if myRoot then
+					local dist = (myRoot.Position - part.Position).Magnitude
+					if dist < shortestDist then
+						shortestDist = dist
+						nearestMob = obj
+					end
+				else
+					return obj
+				end
+			end
+		end
+	end
+
+	return nearestMob
+end
+
+-- ==========================================
+-- ระบบค้นหา Boss
+-- ==========================================
+local MAP_BOSS_NAMES = {
+	["Full Haki user"] = true
+}
+
+local WORKSPACE_BOSS_NAMES = {
+	["Haki King"] = true,
+	["New Haki"] = true,
+	["DragonBoss"] = true,
+	["Sea Beast"] = true
+}
+
+local cachedBossMap = {}
+
+local function collectValidBosses()
+	local bossMap = {}
+
+	local function registerBoss(obj, sourceLabel)
+		if not obj or obj:IsA("BasePart") or isPlayerCharacter(obj) then return end
+		local entry = obj:IsA("Model") and obj or obj:FindFirstAncestorOfClass("Model") or obj
+		if not getTargetPart(entry) then return end
+
+		local label = entry.Name .. (sourceLabel and (" [" .. sourceLabel .. "]") or "")
+		if bossMap[label] and bossMap[label] ~= entry then
+			local idx = 2
+			while bossMap[label .. " #" .. idx] do
+				idx = idx + 1
+			end
+			label = label .. " #" .. idx
+		end
+		bossMap[label] = entry
+	end
+
+	local map = Workspace:FindFirstChild("Map")
+	if map then
+		for _, desc in ipairs(map:GetDescendants()) do
+			if MAP_BOSS_NAMES[desc.Name] and not desc:IsA("BasePart") then
+				registerBoss(desc, "Map")
+			end
+		end
+	end
+
+	for _, child in ipairs(Workspace:GetChildren()) do
+		if child ~= map and not child:IsA("BasePart") then
+			if WORKSPACE_BOSS_NAMES[child.Name] then
+				registerBoss(child, "Workspace")
+			elseif child:IsA("Folder") or child:IsA("Model") then
+				for _, desc in ipairs(child:GetDescendants()) do
+					if WORKSPACE_BOSS_NAMES[desc.Name] and not desc:IsA("BasePart") then
+						registerBoss(desc, "Workspace")
+					end
+				end
+			end
+		end
+	end
+
+	return bossMap
+end
+
+local function getBossNames()
+	cachedBossMap = collectValidBosses()
+	local list = {}
+
+	for name in pairs(cachedBossMap) do
+		table.insert(list, name)
+	end
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "No Bosses Found")
+	end
+	return list
+end
+
+local function findTargetBoss()
+	if not selectedBossName or selectedBossName == "No Bosses Found" then
+		return nil
+	end
+	local existing = cachedBossMap[selectedBossName]
+	if isTargetAlive(existing) then
+		return existing
+	end
+	cachedBossMap = collectValidBosses()
+	local target = cachedBossMap[selectedBossName]
+	return isTargetAlive(target) and target or nil
+end
+
+local function tweenToSelectedBoss()
+	local target = findTargetBoss()
+	if not target then
+		notify("Boss", "Selected boss not found or already defeated.")
+		return
+	end
+
+	local part = getTargetPart(target)
+	if not part then
+		notify("Boss", "Cannot find boss position.")
+		return
+	end
+
+	local cf = part.CFrame
+	local frontPos = (cf * CFrame.new(0, 2, -4)).Position
+	local goalCF = CFrame.lookAt(frontPos, Vector3.new(cf.Position.X, frontPos.Y, cf.Position.Z))
+	notify("Boss", "Tweening to: " .. tostring(selectedBossName))
+	task.spawn(function()
+		setNoClipEnabled(true)
+		tweenCharacterTo(goalCF, tweenSpeed)
+		if not autoFarmEnabled and not autoBossEnabled then
+			setNoClipEnabled(false)
+		end
+	end)
+end
+
+-- ==========================================
+-- ลูปค้นหาเป้าหมาย, ตี, และสกิล
+-- ==========================================
+local function startTargetFinderLoop()
+	if targetFinderRunning then return end
+	targetFinderRunning = true
+
+	task.spawn(function()
+		while autoFarmEnabled or autoBossEnabled do
+			if not isTargetAlive(lockedTarget) then
+				if autoFarmEnabled then
+					lockedTarget = findNearestMonster()
+				elseif autoBossEnabled then
+					lockedTarget = findTargetBoss()
+				else
+					lockedTarget = nil
+				end
+			end
+			task.wait(0.35)
+		end
+		lockedTarget = nil
+		targetFinderRunning = false
+	end)
+end
+
+local function startTargetLock()
+	if lockConnection then
+		lockConnection:Disconnect()
+		lockConnection = nil
+	end
+
+	setNoClipEnabled(true)
+	startTargetFinderLoop()
+
+	lockConnection = RunService.Heartbeat:Connect(function()
+		if not autoFarmEnabled and not autoBossEnabled then return end
+		if not lockedTarget or not lockedTarget.Parent then return end
+
+		local char = LocalPlayer.Character
+		local myRoot = char and char:FindFirstChild("HumanoidRootPart")
+		if not myRoot then return end
+
+		local targetHead = getTargetPart(lockedTarget)
+		if not targetHead then return end
+
+		local targetPos = targetHead.Position + Vector3.new(0, heightOffset, 0)
+		myRoot.CFrame = CFrame.lookAt(targetPos, targetHead.Position)
+		myRoot.AssemblyLinearVelocity = Vector3.zero
+		myRoot.AssemblyAngularVelocity = Vector3.zero
+	end)
+end
+
+local function stopTargetLock()
+	if lockConnection then
+		lockConnection:Disconnect()
+		lockConnection = nil
+	end
+	lockedTarget = nil
+	cancelCurrentTween()
+	if not autoFarmEnabled and not autoBossEnabled then
+		setNoClipEnabled(false)
+	end
+end
+
+local function pressSkillKey(keyLetter)
+	local keyCode = Enum.KeyCode[keyLetter]
+	if not keyCode then return end
+
+	if VirtualInputManager then
+		pcall(function()
+			VirtualInputManager:SendKeyEvent(true, keyCode, false, game)
+		end)
+		task.wait(0.04)
+		pcall(function()
+			VirtualInputManager:SendKeyEvent(false, keyCode, false, game)
+		end)
+	else
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:SetKeyDown(keyLetter:lower())
+		end)
+		task.wait(0.04)
+		pcall(function()
+			VirtualUser:SetKeyUp(keyLetter:lower())
+		end)
+	end
+end
+
+local function hasAnySkillEnabled()
+	for _, enabled in pairs(skillToggles) do
+		if enabled then return true end
+	end
+	return false
+end
+
+local function startSkillLoop()
+	if skillLoopRunning then return end
+	skillLoopRunning = true
+
+	task.spawn(function()
+		local order = {"Z", "X", "C", "V", "B", "E"}
+		while hasAnySkillEnabled() do
+			if (autoFarmEnabled or autoBossEnabled) and isTargetAlive(lockedTarget) then
+				for _, keyName in ipairs(order) do
+					if not (autoFarmEnabled or autoBossEnabled) or not skillToggles[keyName] then
+						continue
+					end
+					pressSkillKey(keyName)
+					task.wait(0.1)
+				end
+			end
+			task.wait(skillDelay)
+		end
+		skillLoopRunning = false
+	end)
+end
+
+local function startAttackLoop()
+	if attackLoopRunning then return end
+	attackLoopRunning = true
+
+	task.spawn(function()
+		while autoFarmEnabled or autoBossEnabled do
+			if isTargetAlive(lockedTarget) then
+				local char = LocalPlayer.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local backpack = LocalPlayer:FindFirstChild("Backpack")
+				local weaponName = resolveWeaponName()
+
+				if hum and weaponName then
+					local equippedTool = char:FindFirstChild(weaponName)
+					if not equippedTool and backpack then
+						local toolInBag = backpack:FindFirstChild(weaponName)
+						if toolInBag and toolInBag:IsA("Tool") then
+							pcall(function()
+								hum:EquipTool(toolInBag)
+							end)
+							equippedTool = toolInBag
+						end
+					end
+
+					if equippedTool and equippedTool:IsA("Tool") then
+						pcall(function()
+							equippedTool:Activate()
+						end)
+						pcall(function()
+							VirtualUser:CaptureController()
+							VirtualUser:ClickButton1(Vector2.new(500, 500))
+						end)
+					end
+				end
+			end
+			task.wait(attackDelay)
+		end
+		attackLoopRunning = false
+	end)
+end
+
+-- ==========================================
+-- ระบบค้นหา NPC
+-- ==========================================
+local NPC_FOLDERS = {
+	["Npc"] = true,
+	["MiniYoru"] = true,
+	["HakiQuest"] = true,
+	["HallowScytheNpc"] = true,
+	["DevilNpc"] = true,
+	["AceNpc"] = true,
+	["RandomFruit"] = true,
+	["RandomHaki"] = true,
+	["RandomRace"] = true,
+	["SellFruit"] = true,
+	["Yoru"] = true
+}
+
+local DIRECT_NPC_MODELS = {
+	["Captain"] = true,
+	["DKIOPW"] = true,
+	["LIONDEVTH"] = true,
+	["IdolYahiko"] = true,
+	["NeonFuryDev"] = true,
+	["aayco9999"] = true,
+	["tream46"] = true
+}
+
+local function collectValidNpcs()
+	local npcMap = {}
+
+	local function registerNpcModel(model, tag)
+		if not model or not model:IsA("Model") or isPlayerCharacter(model) then return end
+		if not getTargetPart(model) then return end
+
+		local displayName = tag and (model.Name .. " [" .. tag .. "]") or model.Name
+		if npcMap[displayName] and npcMap[displayName] ~= model then
+			local index = 2
+			while npcMap[displayName .. " #" .. index] do
+				index = index + 1
+			end
+			displayName = displayName .. " #" .. index
+		end
+
+		npcMap[displayName] = model
+	end
+
+	local function scanRoot(rootContainer, rootTag)
+		if not rootContainer then return end
+
+		for _, child in ipairs(rootContainer:GetChildren()) do
+			if child:IsA("BasePart") then continue end
+
+			if NPC_FOLDERS[child.Name] then
+				if child:IsA("Model") then
+					registerNpcModel(child, rootTag)
+				end
+				for _, desc in ipairs(child:GetDescendants()) do
+					if desc:IsA("Model") and desc ~= child then
+						registerNpcModel(desc, child.Name)
+					end
+				end
+			elseif child:IsA("Model") and DIRECT_NPC_MODELS[child.Name] then
+				registerNpcModel(child, rootTag)
+			elseif child.Name == "Fake Npc" then
+				for _, desc in ipairs(child:GetDescendants()) do
+					if desc:IsA("Model") and desc:FindFirstChildWhichIsA("ProximityPrompt", true) then
+						registerNpcModel(desc, "Fake Npc")
+					end
+				end
+			end
+		end
+	end
+
+	local map = Workspace:FindFirstChild("Map")
+	scanRoot(map, "Map")
+	scanRoot(Workspace, "Workspace")
+
+	return npcMap
+end
+
+local cachedNpcMap = {}
+
+local function getNpcNames()
+	cachedNpcMap = collectValidNpcs()
+	local list = {}
+
+	for name in pairs(cachedNpcMap) do
+		table.insert(list, name)
+	end
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "No NPCs Found")
+	end
+	return list
+end
+
+local function tweenToSelectedNpc()
+	if not selectedNpcName or selectedNpcName == "No NPCs Found" then
+		notify("Teleport", "Please select an NPC first.")
+		return
+	end
+
+	cachedNpcMap = collectValidNpcs()
+	local targetNpc = cachedNpcMap[selectedNpcName]
+
+	if not targetNpc or not targetNpc.Parent or not targetNpc:IsA("Model") or isPlayerCharacter(targetNpc) then
+		notify("Teleport", "NPC model not found.")
+		return
+	end
+
+	local part = getTargetPart(targetNpc)
+	if not part then
+		notify("Teleport", "Cannot locate NPC position.")
+		return
+	end
+
+	local npcCF = part.CFrame
+	local frontPos = (npcCF * CFrame.new(0, 1.5, -3.5)).Position
+	local goalCF = CFrame.lookAt(frontPos, Vector3.new(npcCF.Position.X, frontPos.Y, npcCF.Position.Z))
+	notify("Teleport", "Tweening to: " .. tostring(selectedNpcName))
+	task.spawn(function()
+		setNoClipEnabled(true)
+		tweenCharacterTo(goalCF, tweenSpeed)
+		if not autoFarmEnabled and not autoBossEnabled then
+			setNoClipEnabled(false)
+		end
+	end)
+end
+
+-- ==========================================
+-- ระบบดึง Tool จาก ReplicatedStorage.Tools / Tool
+-- ==========================================
+local function getRepToolFolders()
+	local folders = {}
+	local toolsFolder = ReplicatedStorage:FindFirstChild("Tools")
+	local toolFolder = ReplicatedStorage:FindFirstChild("Tool")
+	if toolsFolder then table.insert(folders, toolsFolder) end
+	if toolFolder then table.insert(folders, toolFolder) end
+	return folders
+end
+
+local function getRepToolNames()
+	local folders = getRepToolFolders()
+	local seen = {}
+	local list = {}
+
+	for _, folder in ipairs(folders) do
+		for _, item in ipairs(folder:GetDescendants()) do
+			if item:IsA("Tool") and not seen[item.Name] then
+				seen[item.Name] = true
+				table.insert(list, item.Name)
+			end
+		end
+	end
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "No Tools in ReplicatedStorage.Tools / Tool")
+	end
+	return list
+end
+
+local function findRepToolByName(toolName)
+	local folders = getRepToolFolders()
+	if not toolName then return nil end
+
+	for _, folder in ipairs(folders) do
+		for _, item in ipairs(folder:GetDescendants()) do
+			if item:IsA("Tool") and item.Name == toolName then
+				return item
+			end
+		end
+	end
+	return nil
+end
+
+local function cloneSelectedToolToBackpack()
+	if not selectedDupeToolName or selectedDupeToolName == "No Tools in ReplicatedStorage.Tools / Tool" then
+		notify("Dupe Item", "Please select a tool first.")
+		return
+	end
+
+	local sourceTool = findRepToolByName(selectedDupeToolName)
+	if not sourceTool then
+		notify("Dupe Item", "Tool not found in ReplicatedStorage.Tools or Tool.")
+		return
+	end
+
+	local backpack = LocalPlayer:FindFirstChild("Backpack")
+	if not backpack then
+		notify("Dupe Item", "Backpack not found.")
+		return
+	end
+
+	local ok, cloned = pcall(function()
+		local copy = sourceTool:Clone()
+		copy.Parent = backpack
+		return copy
+	end)
+
+	if ok and cloned then
+		notify("Dupe Item", "Added to Backpack: " .. tostring(sourceTool.Name))
+	else
+		notify("Dupe Item", "Unable to clone tool.")
+	end
+end
+
+-- ==========================================
+-- ระบบ PermanentShop (PlayerGui.PermanentShop.Frame)
+-- ==========================================
+local function getPermanentShopGui()
+	local pg = LocalPlayer:FindFirstChild("PlayerGui")
+	return pg and pg:FindFirstChild("PermanentShop") or nil
+end
+
+local function getPermanentShopFrame()
+	local permShop = getPermanentShopGui()
+	if not permShop then return nil end
+	return permShop:FindFirstChild("Frame")
+end
+
+local function getRestockTextValue()
+	local shopFrame = getPermanentShopFrame()
+	if not shopFrame then return "Not found" end
+	local restockObj = shopFrame:FindFirstChild("RestockText", true)
+	if restockObj and (restockObj:IsA("TextLabel") or restockObj:IsA("TextButton") or restockObj:IsA("TextBox")) then
+		local txt = tostring(restockObj.Text or "")
+		return txt ~= "" and txt or "-"
+	end
+	return "Unavailable"
+end
+
+local function getPriceFromItemFrame(itemFrame)
+	if not itemFrame then return "No Price" end
+	for _, desc in ipairs(itemFrame:GetDescendants()) do
+		if desc:IsA("TextLabel") and desc.Name ~= itemFrame.Name then
+			local txt = tostring(desc.Text or "")
+			if txt ~= "" and string.lower(txt) ~= string.lower(itemFrame.Name) then
+				return txt
+			end
+		end
+	end
+	return "No Price"
+end
+
+local function findBuyButtonInItemFrame(itemFrame)
+	if not itemFrame then return nil end
+	local directBuy = itemFrame:FindFirstChild("Buy", true)
+	if directBuy and directBuy:IsA("GuiButton") then
+		return directBuy
+	end
+	for _, desc in ipairs(itemFrame:GetDescendants()) do
+		if desc:IsA("GuiButton") then
+			return desc
+		end
+	end
+	return nil
+end
+
+local function triggerGuiButton(btn)
+	if not btn or not btn:IsA("GuiButton") or not btn.Parent then return false end
+
+	local fired = false
+	pcall(function()
+		if type(firesignal) == "function" then
+			firesignal(btn.MouseButton1Click)
+			firesignal(btn.Activated)
+			fired = true
+		end
+	end)
+
+	if not fired then
+		pcall(function()
+			if type(getconnections) == "function" then
+				for _, conn in ipairs(getconnections(btn.MouseButton1Click)) do
+					if conn.Function then
+						task.spawn(conn.Function)
+						fired = true
+					end
+				end
+				for _, conn in ipairs(getconnections(btn.Activated)) do
+					if conn.Function then
+						task.spawn(conn.Function)
+						fired = true
+					end
+				end
+			end
+		end)
+	end
+
+	pcall(function()
+		VirtualUser:CaptureController()
+		local pos = btn.AbsolutePosition + (btn.AbsoluteSize * 0.5)
+		VirtualUser:ClickButton1(pos)
+	end)
+
+	return true
+end
+
+local function collectShopFruits()
+	local list = {}
+	local shopFrame = getPermanentShopFrame()
+	if not shopFrame then return list end
+
+	local innerFrame = shopFrame:FindFirstChild("Frame")
+	local scrolling = innerFrame and innerFrame:FindFirstChild("ScrollingFrame") or shopFrame:FindFirstChild("ScrollingFrame", true)
+	if not scrolling then return list end
+
+	for _, child in ipairs(scrolling:GetChildren()) do
+		if string.lower(child.Name) == "template" then
+			continue
+		end
+		if child:IsA("Frame") or child:IsA("ImageLabel") or child:IsA("ImageButton") or child:IsA("TextButton") then
+			local priceText = getPriceFromItemFrame(child)
+			local buyBtn = findBuyButtonInItemFrame(child)
+			local optionLabel = string.format("%s (%s)", tostring(child.Name), tostring(priceText))
+			table.insert(list, {
+				optionLabel = optionLabel,
+				name = child.Name,
+				priceText = priceText,
+				buyButton = buyBtn,
+				frameObj = child
+			})
+		end
+	end
+
+	return list
+end
+
+local function getShopDropdownOptions()
+	local items = collectShopFruits()
+	local newMap = {}
+	local names = {}
+
+	for _, item in ipairs(items) do
+		local key = item.optionLabel
+		if newMap[key] then
+			local idx = 2
+			while newMap[key .. " #" .. idx] do
+				idx = idx + 1
+			end
+			key = key .. " #" .. idx
+		end
+		newMap[key] = item
+		table.insert(names, key)
+	end
+
+	shopFruitMap = newMap
+	table.sort(names)
+
+	if #names == 0 then
+		table.insert(names, "No Fruits in Shop")
+	end
+
+	return names, items
+end
+
+local function buySelectedShopFruit()
+	local _, items = getShopDropdownOptions()
+	local chosenEntry = selectedShopFruitKey and shopFruitMap[selectedShopFruitKey] or nil
+
+	if not chosenEntry and #items > 0 then
+		chosenEntry = items[1]
+	end
+
+	if not chosenEntry then
+		notify("Shop", "No fruit selected or available.")
+		return
+	end
+
+	local targetBtn = chosenEntry.buyButton
+	if not targetBtn or not targetBtn.Parent then
+		for _, latest in ipairs(collectShopFruits()) do
+			if latest.name == chosenEntry.name and latest.buyButton then
+				targetBtn = latest.buyButton
+				break
+			end
+		end
+	end
+
+	if targetBtn and triggerGuiButton(targetBtn) then
+		notify("Shop", "Clicked Buy: " .. tostring(chosenEntry.name))
+	else
+		notify("Shop", "Buy button not found for " .. tostring(chosenEntry.name))
+	end
+end
+
+local function refreshShopPageUI(showNotif)
+	if shopRefreshing then return end
+	shopRefreshing = true
+
+	local ok, err = pcall(function()
+		local restockStr = getRestockTextValue()
+		if restockInfoLabel then
+			setLabelTextSafe(restockInfoLabel, "Restock: " .. restockStr)
+		end
+
+		local names, items = getShopDropdownOptions()
+		if fruitListInfoLabel then
+			if #items == 0 then
+				setLabelTextSafe(fruitListInfoLabel, "Fruits in Shop: None")
+			else
+				local lines = {}
+				for idx, item in ipairs(items) do
+					table.insert(lines, string.format("%d. %s - %s", idx, tostring(item.name), tostring(item.priceText)))
+				end
+				setLabelTextSafe(fruitListInfoLabel, "Fruits: " .. table.concat(lines, " | "))
+			end
+		end
+
+		selectedShopFruitKey = pickValidOrFirst(selectedShopFruitKey, names, {
+			["No Fruits in Shop"] = true
+		})
+		updateDropdownOptions(shopFruitDropdown, names, selectedShopFruitKey)
+
+		if showNotif then
+			notify("Shop", string.format("Refreshed %d fruits | %s", #items, restockStr))
+		end
+	end)
+
+	shopRefreshing = false
+	if not ok and showNotif then
+		notify("Shop", "Refresh warning: " .. tostring(err))
+	end
+end
+
+-- ==========================================
+-- โหลดและอัปเดตข้อมูลพร้อมกันแบบไม่กระตุก
+-- ==========================================
+local function refreshMonsterList(autoPick)
+	local mobs = getMonsterNames()
+	if autoPick then
+		selectedMonsterName = pickValidOrFirst(selectedMonsterName, mobs, {
+			["No Monsters Found"] = true
+		})
+	end
+	updateDropdownOptions(monsterDropdown, mobs, selectedMonsterName)
+	return mobs
+end
+
+local function refreshWeaponList(autoPick)
+	local weapons = getWeaponNames()
+	if autoPick then
+		selectedWeaponName = pickValidOrFirst(selectedWeaponName, weapons, {
+			["No Weapons Found"] = true
+		})
+	end
+	updateDropdownOptions(weaponDropdown, weapons, selectedWeaponName)
+	return weapons
+end
+
+local function refreshNpcList(autoPick)
+	local npcs = getNpcNames()
+	if autoPick then
+		selectedNpcName = pickValidOrFirst(selectedNpcName, npcs, {
+			["No NPCs Found"] = true
+		})
+	end
+	updateDropdownOptions(npcDropdown, npcs, selectedNpcName)
+	return npcs
+end
+
+local function refreshBossList(autoPick)
+	local bosses = getBossNames()
+	if autoPick then
+		selectedBossName = pickValidOrFirst(selectedBossName, bosses, {
+			["No Bosses Found"] = true
+		})
+	end
+	updateDropdownOptions(bossDropdown, bosses, selectedBossName)
+	return bosses
+end
+
+local function refreshDupeToolList(autoPick)
+	local tools = getRepToolNames()
+	if autoPick then
+		selectedDupeToolName = pickValidOrFirst(selectedDupeToolName, tools, {
+			["No Tools in ReplicatedStorage.Tools / Tool"] = true
+		})
+	end
+	updateDropdownOptions(dupeToolDropdown, tools, selectedDupeToolName)
+	return tools
+end
+
+local function checkNewSpawnedFruitsAndRefresh()
+	local entries = collectSpawnedFruits()
+	local list = {}
+
+	for key, entry in pairs(entries) do
+		table.insert(list, key)
+		local inst = entry.instance
+		if inst and not knownSpawnedFruitIds[inst] then
+			knownSpawnedFruitIds[inst] = true
+			activeNotifiedFruit = entry
+		end
+	end
+
+	updateFruitNotifierText(entries)
+
+	table.sort(list)
+	if #list == 0 then
+		table.insert(list, "No Spawned Fruits")
+	end
+
+	selectedFruitKey = pickValidOrFirst(selectedFruitKey, list, {
+		["No Spawned Fruits"] = true
+	})
+	updateDropdownOptions(fruitDropdown, list, selectedFruitKey)
+end
+
+local function syncAllDataOnce(showNotif)
+	task.spawn(function()
+		local mobs = refreshMonsterList(true)
+		task.wait()
+		local weapons = refreshWeaponList(true)
+		task.wait()
+		refreshNpcList(true)
+		task.wait()
+		refreshBossList(true)
+		task.wait()
+		refreshDupeToolList(true)
+		task.wait()
+		checkNewSpawnedFruitsAndRefresh()
+		task.wait()
+		refreshShopPageUI(false)
+
+		if showNotif then
+			notify("Pumkin Hub", string.format("Synced: %d Monsters, %d Weapons", #mobs, #weapons))
+		end
+	end)
+end
+
+ensureFruitBanner()
+
+-- ==========================================
+-- สร้างหน้าต่าง NeverloseUI
+-- ==========================================
+local Window = Library:CreateWindow({
+	Title = "PUMKIN HUB",
+	User  = "KingSoyer0659",
+	Till  = "Lifetime",
+	OnSave = function(flags) notify("Config", "Flags saved") end,
+})
+
+Window:AddCategory("Farming")
+local FarmTab   = Window:AddTab("Auto Farm", Icons.crosshairs)
+local BossTab   = Window:AddTab("Boss",      Icons.crown)
+local FruitTab  = Window:AddTab("Fruit",     Icons.feather)
+
+Window:AddCategory("World & Shop")
+local TeleTab   = Window:AddTab("Teleport",  Icons.ghost)
+local ShopTab   = Window:AddTab("Shop",      Icons.save)
+local MiscTab   = Window:AddTab("Misc",      Icons.hammer)
+
+Window:AddCategory("System")
+local SkillTab  = Window:AddTab("Setting",   Icons.code)
+local ProTab    = Window:AddTab("Pro Configs", Icons.axe_battle)
+
+-- ------------------------------------------
+-- TAB: Auto Farm (ซ้าย: Auto Farm | ขวา: Stats)
+-- ------------------------------------------
+local FarmPage = FarmTab:AddSubtab("General")
+local farmLeft = FarmPage:AddGroup("Auto Farm", Icons.crosshairs, "Left", 295)
+local statsRight = FarmPage:AddGroup("Stats", Icons.user, "Right", 295)
+
+local initMonsters = getMonsterNames()
+selectedMonsterName = pickValidOrFirst(nil, initMonsters, { ["No Monsters Found"] = true })
+
+monsterDropdown = farmLeft:AddDropdown({
+	Name = "Monster",
+	Items = initMonsters,
+	Default = selectedMonsterName,
+	Flag = "af_monster",
+	Callback = function(selected)
+		if selected and selected ~= "No Monsters Found" then
+			selectedMonsterName = selected
+			lockedTarget = nil
+		end
+	end
+})
+
+local initWeapons = getWeaponNames()
+selectedWeaponName = pickValidOrFirst(nil, initWeapons, { ["No Weapons Found"] = true })
+
+weaponDropdown = farmLeft:AddDropdown({
+	Name = "Weapon",
+	Items = initWeapons,
+	Default = selectedWeaponName,
+	Flag = "af_weapon",
+	Callback = function(selected)
+		if selected and selected ~= "No Weapons Found" then
+			selectedWeaponName = selected
+		end
+	end
+})
+
+farmLeft:AddSlider({
+	Name = "Head Height",
+	Min = 1,
+	Max = 15,
+	Default = heightOffset,
+	Suffix = "st",
+	Flag = "af_height",
+	Callback = function(val)
+		heightOffset = val
+	end
+})
+
+farmLeft:AddSlider({
+	Name = "Tween Speed",
+	Min = 30,
+	Max = 350,
+	Default = tweenSpeed,
+	Flag = "af_speed",
+	Callback = function(val)
+		tweenSpeed = val
+	end
+})
+
+farmLeft:AddCheckbox({
+	Name = "Auto Farm",
+	Default = false,
+	Flag = "af_enabled",
+	Callback = function(state)
+		if state then
+			if not selectedMonsterName or selectedMonsterName == "No Monsters Found" then
+				refreshMonsterList(true)
+			end
+			if not selectedMonsterName or selectedMonsterName == "No Monsters Found" then
+				notify("Auto Farm", "Please select a monster first.")
+				return
+			end
+			local wpn = resolveWeaponName()
+			if not wpn then
+				notify("Auto Farm", "No weapon found in Backpack or Character.")
+				return
+			end
+			autoBossEnabled = false
+			autoFarmEnabled = true
+			lockedTarget = findNearestMonster()
+			startTargetLock()
+			startAttackLoop()
+			if hasAnySkillEnabled() then
+				startSkillLoop()
+			end
+		else
+			autoFarmEnabled = false
+			stopTargetLock()
+		end
+	end
+})
+
+farmLeft:AddButton({
+	Name = "Refresh Lists",
+	Callback = function()
+		syncAllDataOnce(true)
+	end
+})
+
+statsPointsLabel = statsRight:AddLabel("Points: " .. getCurrentPointsText())
+
+local customAddChoices = {"10", "20", "30", "40", "50", "60", "70", "80", "90", "100"}
+statsRight:AddDropdown({
+	Name = "CustomAdd",
+	Items = customAddChoices,
+	Default = customAddAmount,
+	Flag = "st_customadd",
+	Callback = function(selected)
+		if selected and tostring(selected) ~= "" then
+			customAddAmount = tostring(selected)
+			writeCustomAddToStats(customAddAmount)
+		end
+	end
+})
+
+for _, cfg in ipairs({
+	{ label = "Melee", key = "Melee" },
+	{ label = "Defense", key = "Defense" },
+	{ label = "Fruit", key = "Fruit" },
+	{ label = "Sword", key = "Sword" },
+	{ label = "Geppo", key = "Geppo" }
+}) do
+	statsRight:AddCheckbox({
+		Name = cfg.label,
+		Default = false,
+		Flag = "st_" .. string.lower(cfg.key),
+		Callback = function(state)
+			statToggles[cfg.key] = state
+			if state then
+				runStatsSequenceOnce()
+			end
+		end
+	})
+end
+
+-- ------------------------------------------
+-- TAB: Boss
+-- ------------------------------------------
+local BossPage = BossTab:AddSubtab("General")
+local bossGroup = BossPage:AddGroup("Boss Controls", Icons.crown, "Left", 220)
+
+local initBosses = getBossNames()
+selectedBossName = pickValidOrFirst(nil, initBosses, { ["No Bosses Found"] = true })
+
+bossDropdown = bossGroup:AddDropdown({
+	Name = "Boss",
+	Items = initBosses,
+	Default = selectedBossName,
+	Flag = "bs_target",
+	Callback = function(selected)
+		if selected and selected ~= "No Bosses Found" then
+			selectedBossName = selected
+			lockedTarget = nil
+		end
+	end
+})
+
+bossGroup:AddCheckbox({
+	Name = "Auto Farm Boss",
+	Default = false,
+	Flag = "bs_autofarm",
+	Callback = function(state)
+		if state then
+			if not selectedBossName or selectedBossName == "No Bosses Found" then
+				refreshBossList(true)
+			end
+			if not selectedBossName or selectedBossName == "No Bosses Found" then
+				notify("Boss", "Please select a boss first.")
+				return
+			end
+			local wpn = resolveWeaponName()
+			if not wpn then
+				notify("Boss", "No weapon found.")
+				return
+			end
+			autoFarmEnabled = false
+			autoBossEnabled = true
+			lockedTarget = findTargetBoss()
+			startTargetLock()
+			startAttackLoop()
+			if hasAnySkillEnabled() then
+				startSkillLoop()
+			end
+		else
+			autoBossEnabled = false
+			stopTargetLock()
+		end
+	end
+})
+
+bossGroup:AddButton({
+	Name = "Tween to Boss",
+	Callback = function()
+		tweenToSelectedBoss()
+	end
+})
+
+bossGroup:AddButton({
+	Name = "Refresh Bosses",
+	Callback = function()
+		refreshBossList(true)
+	end
+})
+
+-- ------------------------------------------
+-- TAB: Fruit
+-- ------------------------------------------
+local FruitPage = FruitTab:AddSubtab("General")
+local fruitGroup = FruitPage:AddGroup("Spawned Fruits", Icons.feather, "Left", 250)
+
+local initFruits = getFruitDropdownList()
+selectedFruitKey = pickValidOrFirst(nil, initFruits, { ["No Spawned Fruits"] = true })
+
+fruitDropdown = fruitGroup:AddDropdown({
+	Name = "Fruit",
+	Items = initFruits,
+	Default = selectedFruitKey,
+	Flag = "fr_selected",
+	Callback = function(selected)
+		if selected and selected ~= "No Spawned Fruits" then
+			selectedFruitKey = selected
+			renderFruitPreview(selectedFruitKey, false)
+		end
+	end
+})
+
+fruitGroup:AddCheckbox({
+	Name = "Esp Fruit",
+	Default = false,
+	Flag = "fr_esp",
+	Callback = function(state)
+		espFruitEnabled = state
+		if state then
+			startFruitEspLoop()
+		else
+			stopFruitEspLoop()
+		end
+	end
+})
+
+fruitGroup:AddButton({
+	Name = "Teleport & Press E",
+	Callback = function()
+		if not selectedFruitKey or selectedFruitKey == "No Spawned Fruits" then
+			notify("Fruit", "Please select a spawned fruit first.")
+			return
+		end
+		fruitEntries = collectSpawnedFruits()
+		teleportAndPressE(fruitEntries[selectedFruitKey])
+	end
+})
+
+fruitGroup:AddButton({
+	Name = "Open Fruit Preview",
+	Callback = function()
+		renderFruitPreview(selectedFruitKey, true)
+	end
+})
+
+fruitGroup:AddButton({
+	Name = "Refresh Fruits",
+	Callback = function()
+		local list = getFruitDropdownList()
+		selectedFruitKey = pickValidOrFirst(selectedFruitKey, list, { ["No Spawned Fruits"] = true })
+		updateDropdownOptions(fruitDropdown, list, selectedFruitKey)
+	end
+})
+
+-- ------------------------------------------
+-- TAB: Teleport
+-- ------------------------------------------
+local TelePage = TeleTab:AddSubtab("General")
+local teleGroup = TelePage:AddGroup("NPC Teleport", Icons.ghost, "Left", 170)
+
+local initNpcs = getNpcNames()
+selectedNpcName = pickValidOrFirst(nil, initNpcs, { ["No NPCs Found"] = true })
+
+npcDropdown = teleGroup:AddDropdown({
+	Name = "NPC",
+	Items = initNpcs,
+	Default = selectedNpcName,
+	Flag = "tp_npc",
+	Callback = function(selected)
+		if selected and selected ~= "No NPCs Found" then
+			selectedNpcName = selected
+		end
+	end
+})
+
+teleGroup:AddButton({
+	Name = "Tween to Npc",
+	Callback = function()
+		tweenToSelectedNpc()
+	end
+})
+
+teleGroup:AddButton({
+	Name = "Refresh Npcs",
+	Callback = function()
+		refreshNpcList(true)
+	end
+})
+
+-- ------------------------------------------
+-- TAB: Shop
+-- ------------------------------------------
+local ShopPage = ShopTab:AddSubtab("Permanent")
+local shopGroup = ShopPage:AddGroup("Permanent Shop", Icons.save, "Left", 230)
+
+local initRestockStr = getRestockTextValue()
+local initShopNames, initShopItems = getShopDropdownOptions()
+selectedShopFruitKey = pickValidOrFirst(nil, initShopNames, { ["No Fruits in Shop"] = true })
+
+local initShopLines = {}
+for idx, item in ipairs(initShopItems) do
+	table.insert(initShopLines, string.format("%d. %s - %s", idx, tostring(item.name), tostring(item.priceText)))
+end
+
+restockInfoLabel = shopGroup:AddLabel("Restock: " .. initRestockStr)
+fruitListInfoLabel = shopGroup:AddLabel(#initShopLines > 0 and ("Fruits: " .. table.concat(initShopLines, " | ")) or "Fruits: None")
+
+shopFruitDropdown = shopGroup:AddDropdown({
+	Name = "Shop Fruit",
+	Items = initShopNames,
+	Default = selectedShopFruitKey,
+	Flag = "sh_fruit",
+	Callback = function(selected)
+		if selected and selected ~= "No Fruits in Shop" then
+			selectedShopFruitKey = selected
+		end
+	end
+})
+
+shopGroup:AddButton({
+	Name = "Buy",
+	Callback = function()
+		buySelectedShopFruit()
+	end
+})
+
+shopGroup:AddButton({
+	Name = "Refresh Shop",
+	Callback = function()
+		refreshShopPageUI(true)
+	end
+})
+
+refreshShopPageUI(false)
+
+-- ------------------------------------------
+-- TAB: Misc (Subtab: Sea, Codes)
+-- ------------------------------------------
+local SeaSub = MiscTab:AddSubtab("Sea")
+local seaGroup = SeaSub:AddGroup("Sea Utilities", Icons.hammer, "Left", 150)
+
+seaGroup:AddCheckbox({
+	Name = "Walk on Water",
+	Default = false,
+	Flag = "ms_water",
+	Callback = function(state)
+		setWalkOnWater(state)
+	end
+})
+
+seaGroup:AddCheckbox({
+	Name = "Inf Geppo",
+	Default = false,
+	Flag = "ms_geppo",
+	Callback = function(state)
+		setInfGeppoEnabled(state)
+	end
+})
+
+local CodesSub = MiscTab:AddSubtab("Codes")
+local codesGroup = CodesSub:AddGroup("Promo Codes", Icons.code, "Left", 120)
+
+codesGroup:AddButton({
+	Name = "Reedem All Code",
+	Callback = function()
+		redeemAllCodesSequence()
+	end
+})
+
+-- ------------------------------------------
+-- TAB: Setting (Auto Skill Z, X, C, V, B, E)
+-- ------------------------------------------
+local SkillPage = SkillTab:AddSubtab("Auto Skill")
+local skillGroup = SkillPage:AddGroup("Skill Keys", Icons.code, "Left", 270)
+
+for _, keyLetter in ipairs({"Z", "X", "C", "V", "B", "E"}) do
+	skillGroup:AddCheckbox({
+		Name = "Auto Skill " .. keyLetter,
+		Default = false,
+		Flag = "sk_" .. string.lower(keyLetter),
+		Callback = function(state)
+			skillToggles[keyLetter] = state
+			if state then
+				startSkillLoop()
+			end
+		end
+	})
+end
+
+-- ------------------------------------------
+-- TAB: Pro Configs (Dupe Item)
+-- ------------------------------------------
+local ProPage = ProTab:AddSubtab("Dupe Item")
+local dupeGroup = ProPage:AddGroup("ReplicatedStorage Tools", Icons.axe_battle, "Left", 170)
+
+local initDupeTools = getRepToolNames()
+selectedDupeToolName = pickValidOrFirst(nil, initDupeTools, {
+	["No Tools in ReplicatedStorage.Tools / Tool"] = true
+})
+
+dupeToolDropdown = dupeGroup:AddDropdown({
+	Name = "Tool",
+	Items = initDupeTools,
+	Default = selectedDupeToolName,
+	Flag = "dp_tool",
+	Callback = function(selected)
+		if selected and selected ~= "No Tools in ReplicatedStorage.Tools / Tool" then
+			selectedDupeToolName = selected
+		end
+	end
+})
+
+dupeGroup:AddButton({
+	Name = "Dupe",
+	Callback = function()
+		cloneSelectedToolToBackpack()
+	end
+})
+
+dupeGroup:AddButton({
+	Name = "Refresh Tools",
+	Callback = function()
+		refreshDupeToolList(true)
+	end
+})
+
+-- ==========================================
+-- ผูก Event แบบปลอดภัยและไม่แล็ค
+-- ==========================================
+local syncDebounce = false
+local function queueSyncAll()
+	if syncDebounce then return end
+	syncDebounce = true
+	task.delay(1.2, function()
+		syncDebounce = false
+		syncAllDataOnce(false)
+	end)
+end
+
+local function bindSpawnedFruitsFolder(folder)
+	if not folder then return end
+	pcall(function()
+		folder.ChildAdded:Connect(function(child)
+			if instantPromptEnabled then
+				for _, p in ipairs(child:GetDescendants()) do
+					if p:IsA("ProximityPrompt") then table.insert(promptQueue, p) end
+				end
+				if child:IsA("ProximityPrompt") then table.insert(promptQueue, child) end
+				if #promptQueue > 0 and not promptFlushScheduled then
+					promptFlushScheduled = true
+					task.delay(0.2, flushPromptQueue)
+				end
+			end
+			queueSyncAll()
+		end)
+		folder.ChildRemoved:Connect(queueSyncAll)
+	end)
+end
+
+task.spawn(function()
+	local map = Workspace:FindFirstChild("Map")
+	local sf = getSpawnedFruitsFolder()
+	if sf then
+		bindSpawnedFruitsFolder(sf)
+	elseif map then
+		pcall(function()
+			map.ChildAdded:Connect(function(ch)
+				if ch.Name == "SpawnedFruits" then
+					bindSpawnedFruitsFolder(ch)
+					queueSyncAll()
+				end
+			end)
+		end)
+	end
+
+	scanAllWaterPartsAsync()
+
+	task.spawn(function()
+		local lastRestock = ""
+		local lastPoints = ""
+		while task.wait(0.35) do
+			updateFruitNotifierText(collectSpawnedFruits())
+
+			local currentRestock = getRestockTextValue()
+			if currentRestock ~= lastRestock then
+				lastRestock = currentRestock
+				if restockInfoLabel then
+					setLabelTextSafe(restockInfoLabel, "Restock: " .. currentRestock)
+				end
+			end
+
+			local currentPoints = getCurrentPointsText()
+			if currentPoints ~= lastPoints then
+				lastPoints = currentPoints
+				if statsPointsLabel then
+					setLabelTextSafe(statsPointsLabel, "Points: " .. currentPoints)
+				end
+			end
+		end
+	end)
+
+	task.wait(1.2)
+	syncAllDataOnce(false)
+end)
+
+local mFolder = getMonsterFolder()
+if mFolder then
+	pcall(function()
+		mFolder.ChildAdded:Connect(queueSyncAll)
+		mFolder.ChildRemoved:Connect(queueSyncAll)
+	end)
+end
+
+local function bindCharacterAndBackpack(character)
+	updateCachedCharParts(character)
+	local backpack = LocalPlayer and LocalPlayer:FindFirstChild("Backpack")
+	if backpack then
+		pcall(function()
+			backpack.ChildAdded:Connect(queueSyncAll)
+			backpack.ChildRemoved:Connect(queueSyncAll)
+		end)
+	end
+
+	if character then
+		pcall(function()
+			character.ChildAdded:Connect(function(child)
+				if child:IsA("Tool") then
+					queueSyncAll()
+				elseif child:IsA("BasePart") then
+					table.insert(cachedCharParts, child)
+				end
+			end)
+			character.ChildRemoved:Connect(function(child)
+				if child:IsA("Tool") then
+					queueSyncAll()
+				end
+			end)
+		end)
+	end
+end
+
+bindCharacterAndBackpack(LocalPlayer and LocalPlayer.Character)
+if LocalPlayer then
+	pcall(function()
+		LocalPlayer.CharacterAdded:Connect(function(newChar)
+			task.wait(0.25)
+			bindCharacterAndBackpack(newChar)
+		end)
+	end)
+end
