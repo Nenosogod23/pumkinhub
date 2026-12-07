@@ -1,1 +1,7 @@
-กุโดนรุ่งใหญ่ลง
+--กุโดนรุ่งใหญ่ลง--
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+-- คำสั่งเตะผู้เล่นออกพร้อมข้อความ
+LocalPlayer:Kick("ไอ้สัสกุโดนรุ่นใหญ่ลง")
